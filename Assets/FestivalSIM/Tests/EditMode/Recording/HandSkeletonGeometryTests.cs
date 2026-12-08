@@ -2,8 +2,9 @@ using System.Collections.Generic;
 using FestivalSIM.Recording;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools.Constraints;
 using UnityEngine.XR.Hands;
-using AllocationIs = UnityEngine.TestTools.Constraints.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace FestivalSIM.Tests.EditMode
 {
@@ -127,7 +128,7 @@ namespace FestivalSIM.Tests.EditMode
                 {
                     HandSkeletonGeometry.FillLine(i, positions, valid, output);
                 }
-            }, AllocationIs.Not.AllocatingGCMemory());
+            }, Is.Not.AllocatingGCMemory());
         }
 
         static Vector3[] NumberedPositions()
