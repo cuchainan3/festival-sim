@@ -24,7 +24,7 @@ namespace FestivalSIM.Build.EditorTools
 
         /// <summary>
         /// 手势录制用的包：只含 GestureRecordingSceneBuilder 生成的录制场景，不用 Development Build
-        /// 附带一个用较低摄像头分辨率启动的批处理，摄像头帧率不够时测试人员双击它重开
+        /// 附带两个批处理：用较低摄像头分辨率启动的（摄像头帧率不够时用）、完全不碰摄像头的（录手部关节时用）
         /// 包目录旁边放一个练习模式的批处理，给没有头显的开发机演练流程，不随包交出
         /// </summary>
         public static readonly BuildProfile GestureRecorder = new BuildProfile(
@@ -37,6 +37,9 @@ namespace FestivalSIM.Build.EditorTools
                 new KeyValuePair<string, string>(
                     "LowResCamera.bat",
                     "@echo off\r\nstart \"\" \"%~dp0FestivalSIM.exe\" -cameraWidth 640 -cameraHeight 480 -cameraFps 30\r\n"),
+                new KeyValuePair<string, string>(
+                    "NoCamera.bat",
+                    "@echo off\r\nstart \"\" \"%~dp0FestivalSIM.exe\" -noCamera\r\n"),
             },
             new[]
             {

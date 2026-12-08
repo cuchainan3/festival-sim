@@ -12,6 +12,13 @@ namespace FestivalSIM.Recording
     /// </summary>
     public sealed class HeadsetCameraCapture : MonoBehaviour
     {
+        /// <summary>
+        /// 命令行开关：整个运行期间不碰摄像头，按 C 也不打开，把头显摄像头留给 SteamVR 和 HTC 的手部追踪
+        /// </summary>
+        public const string NoCameraArgument = "-noCamera";
+
+        const string NoCameraStatus = "NoCamera.bat 启动，不用摄像头";
+
         static readonly string[] HeadsetKeywords = { "VIVE", "HTC" };
 
         [SerializeField, Tooltip("请求的画面宽度，实际按设备支持的最接近值；命令行 -cameraWidth 可覆盖")]
@@ -42,6 +49,7 @@ namespace FestivalSIM.Recording
         double _secondStart;
         float _measuredFps;
         string _status = "没有摄像头";
+        bool _disabled;
 
         public bool IsAvailable => _texture != null && _texture.isPlaying && _texture.width > 16;
 
@@ -59,7 +67,7 @@ namespace FestivalSIM.Recording
         public string Status => _status;
 
         /// <summary>
-        /// 读命令行覆盖值，列出摄像头，自动选名字带 VIVE 或 HTC 的那个；没有图形设备时不开
+        /// 读命令行覆盖值，列出摄像头，自动选名字带 VIVE 或 HTC 的那个；没有图形设备或带了 -noCamera 时不开
         /// </summary>
         public void Open()
         {
@@ -68,6 +76,15 @@ namespace FestivalSIM.Recording
             ApplyArgument("-cameraFps", ref _requestedFps);
             ApplyArgument("-cameraMaxFps", ref _maxCaptureFps);
             ApplyArgument("-jpegQuality", ref _jpegQuality);
+
+            // 头显摄像头被这里打开后，SteamVR 的摄像头断开就回不来，手部追踪也可能跟着没了；所以连设备列表都不读
+            if (RecordingLocations.HasArgument(NoCameraArgument))
+            {
+                _disabled = true;
+                _status = NoCameraStatus;
+                return;
+            }
+
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
             {
                 _status = "没有图形设备，不开摄像头";
@@ -90,7 +107,7 @@ namespace FestivalSIM.Recording
         /// </summary>
         public void SelectNext()
         {
-            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+            if (_disabled || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
             {
                 return;
             }
