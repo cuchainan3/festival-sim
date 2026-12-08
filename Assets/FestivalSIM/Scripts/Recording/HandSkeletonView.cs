@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Serialization;
 using UnityEngine.XR.Hands;
 
 namespace FestivalSIM.Recording
@@ -19,8 +20,11 @@ namespace FestivalSIM.Recording
         static readonly Vector3 SelfTestRightMiddleTip = new Vector3(0.06f, -0.02f, 0.42f);
         static readonly Vector3 SelfTestLeftMiddleTip = new Vector3(-0.06f, -0.02f, 0.42f);
 
-        [SerializeField, Tooltip("关节圆点和连线的材质")]
-        Material _handMaterial;
+        [SerializeField, Tooltip("关节圆点的材质"), FormerlySerializedAs("_handMaterial")]
+        Material _dotMaterial;
+
+        [SerializeField, Tooltip("连线的材质")]
+        Material _lineMaterial;
 
         [SerializeField, Tooltip("关节圆点的直径，米")]
         float _dotDiameter = 0.01f;
@@ -55,8 +59,8 @@ namespace FestivalSIM.Recording
 
         void Awake()
         {
-            _left = new HandVisual("Left Hand", transform, _handMaterial, _dotDiameter, _lineWidth);
-            _right = new HandVisual("Right Hand", transform, _handMaterial, _dotDiameter, _lineWidth);
+            _left = new HandVisual("Left Hand", transform, _dotMaterial, _lineMaterial, _dotDiameter, _lineWidth);
+            _right = new HandVisual("Right Hand", transform, _dotMaterial, _lineMaterial, _dotDiameter, _lineWidth);
             _retryWait = new WaitForSecondsRealtime(SubsystemRetrySeconds);
         }
 
@@ -131,7 +135,7 @@ namespace FestivalSIM.Recording
             readonly LineRenderer[] _lines = new LineRenderer[HandSkeletonGeometry.LineCount];
             readonly Vector3[] _linePoints = new Vector3[HandSkeletonGeometry.MaxLinePoints];
 
-            public HandVisual(string name, Transform parent, Material material, float dotDiameter, float lineWidth)
+            public HandVisual(string name, Transform parent, Material dotMaterial, Material lineMaterial, float dotDiameter, float lineWidth)
             {
                 Transform root = new GameObject(name).transform;
                 root.SetParent(parent, false);
@@ -139,14 +143,14 @@ namespace FestivalSIM.Recording
                 {
                     if (HandSkeletonGeometry.HasDot(i))
                     {
-                        _dotRenderers[i] = CreateDot(root, material, dotDiameter);
+                        _dotRenderers[i] = CreateDot(root, dotMaterial, dotDiameter);
                         _dots[i] = _dotRenderers[i].transform;
                     }
                 }
 
                 for (int i = 0; i < _lines.Length; i++)
                 {
-                    _lines[i] = CreateLine(root, material, lineWidth);
+                    _lines[i] = CreateLine(root, lineMaterial, lineWidth);
                 }
 
                 Hide();

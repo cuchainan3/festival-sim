@@ -13,18 +13,20 @@ namespace FestivalSIM.Recording.EditorTools
 {
     /// <summary>
     /// 生成录制场景 Scenes/Dev/GestureRecording.unity：XR Origin（不能移动）、地面、灯光、目标小球、头显里的手部骨架和录制物体
-    /// 工具是场景和手部骨架材质的来源，出错时改这里重新生成，不在 Editor 里手改；不烘焙光照
+    /// 工具是场景和手部骨架两份材质的来源，出错时改这里重新生成，不在 Editor 里手改；不烘焙光照
     /// </summary>
     public static class GestureRecordingSceneBuilder
     {
         public const string ScenePath = "Assets/FestivalSIM/Scenes/Dev/GestureRecording.unity";
-        public const string HandMaterialPath = "Assets/FestivalSIM/Materials/HandSkeleton.mat";
+        public const string JointMaterialPath = "Assets/FestivalSIM/Materials/HandJoint.mat";
+        public const string LineMaterialPath = "Assets/FestivalSIM/Materials/HandLine.mat";
 
         const string UnlitShaderName = "Universal Render Pipeline/Unlit";
         const string BaseColorProperty = "_BaseColor";
 
-        // 全工程是 Gamma 色彩空间，颜色值原样显示；橙色在浅色地面和天空上都看得清
-        static readonly Color HandColor = new Color(1f, 0.55f, 0.1f);
+        // 全工程是 Gamma 色彩空间，颜色值原样显示；圆点橙色、连线黑色，在浅色天空和灰色地面上都看得清
+        static readonly Color JointColor = new Color(1f, 0.55f, 0.1f);
+        static readonly Color LineColor = Color.black;
 
         // XRI Starter Assets 的 XR Origin (XR Rig) 预制体
         const string XrOriginPrefabGuid = "f6336ac4ac8b4d34bc5072418cdc62a0";
@@ -178,12 +180,14 @@ namespace FestivalSIM.Recording.EditorTools
         static HandSkeletonView CreateHandSkeleton(XROrigin origin)
         {
             EnsureFolder("Assets/FestivalSIM/Materials");
-            Material handMaterial = EnsureMaterial(HandMaterialPath, UnlitShaderName, HandColor);
+            Material jointMaterial = EnsureMaterial(JointMaterialPath, UnlitShaderName, JointColor);
+            Material lineMaterial = EnsureMaterial(LineMaterialPath, UnlitShaderName, LineColor);
 
             GameObject skeletonObject = new GameObject("Hand Skeleton");
             skeletonObject.transform.SetParent(origin.CameraFloorOffsetObject.transform, false);
             HandSkeletonView view = skeletonObject.AddComponent<HandSkeletonView>();
-            SetReference(view, "_handMaterial", handMaterial);
+            SetReference(view, "_dotMaterial", jointMaterial);
+            SetReference(view, "_lineMaterial", lineMaterial);
             return view;
         }
 
