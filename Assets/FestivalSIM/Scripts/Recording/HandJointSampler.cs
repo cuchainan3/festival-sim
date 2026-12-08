@@ -36,21 +36,28 @@ namespace FestivalSIM.Recording
         }
 
         /// <summary>
+        /// 找运行中的手部子系统，没有时返回 null；buffer 由调用方复用，不在每帧路径上调用
+        /// </summary>
+        public static XRHandSubsystem FindRunning(List<XRHandSubsystem> buffer)
+        {
+            SubsystemManager.GetSubsystems(buffer);
+            foreach (XRHandSubsystem subsystem in buffer)
+            {
+                if (subsystem.running)
+                {
+                    return subsystem;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
         /// 找运行中的手部子系统；开始录制时调用一次，不在每帧路径上
         /// </summary>
         public bool Refresh()
         {
-            _subsystem = null;
-            SubsystemManager.GetSubsystems(_subsystems);
-            foreach (XRHandSubsystem subsystem in _subsystems)
-            {
-                if (subsystem.running)
-                {
-                    _subsystem = subsystem;
-                    break;
-                }
-            }
-
+            _subsystem = FindRunning(_subsystems);
             return _subsystem != null;
         }
 

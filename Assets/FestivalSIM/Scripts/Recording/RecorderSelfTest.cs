@@ -9,8 +9,8 @@ namespace FestivalSIM.Recording
 {
     /// <summary>
     /// 不接头显的自检：命令行带 -recorderSelfTest 秒数时，帧率设 90，自动录一段、等写完、读回核对，按结果退出
-    /// 再带 -selfTestScreenshots 目录时，在空闲、录制中、存盘后各截一张整个窗口，用来核对桌面状态和画面
-    /// 没带 -recorderSelfTest 时什么也不做
+    /// 再带 -selfTestScreenshots 目录时，在空闲、录制中、存盘后各截一张整个窗口，用来核对桌面状态和画面；
+    /// 截图里显示一对造出来的手；没带 -recorderSelfTest 时什么也不做
     /// </summary>
     public sealed class RecorderSelfTest : MonoBehaviour
     {
@@ -27,6 +27,9 @@ namespace FestivalSIM.Recording
 
         [SerializeField]
         GestureRecorder _recorder;
+
+        [SerializeField, Tooltip("截图时显示造出来的手，可以不配")]
+        HandSkeletonView _handView;
 
         float _seconds;
         string _screenshotDirectory;
@@ -55,6 +58,11 @@ namespace FestivalSIM.Recording
         IEnumerator Start()
         {
             yield return new WaitForSecondsRealtime(WarmupSeconds);
+            if (_screenshotDirectory != null && _handView != null)
+            {
+                _handView.ShowSelfTestHands();
+            }
+
             yield return Capture("1-idle");
             if (!_recorder.StartTakeForSelfTest())
             {

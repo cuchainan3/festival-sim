@@ -7,7 +7,8 @@
         "FestivalSIM.Recording.Core",
         "FestivalSIM.Recording",
         "FestivalSIM.Build.EditorTools",
-        "FestivalSIM.Splat.EditorTools"
+        "FestivalSIM.Splat.EditorTools",
+        "Unity.XR.Hands"
     ],
     "includePlatforms": [
         "Editor"

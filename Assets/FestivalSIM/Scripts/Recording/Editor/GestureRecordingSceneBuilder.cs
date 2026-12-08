@@ -12,12 +12,19 @@ using UnityEngine.XR.Interaction.Toolkit.Locomotion;
 namespace FestivalSIM.Recording.EditorTools
 {
     /// <summary>
-    /// 生成录制场景 Scenes/Dev/GestureRecording.unity：XR Origin（不能移动）、地面、灯光、目标小球和录制物体
-    /// 工具是场景的来源，场景出错时改这里重新生成，不在 Editor 里手改；不烘焙光照
+    /// 生成录制场景 Scenes/Dev/GestureRecording.unity：XR Origin（不能移动）、地面、灯光、目标小球、头显里的手部骨架和录制物体
+    /// 工具是场景和手部骨架材质的来源，出错时改这里重新生成，不在 Editor 里手改；不烘焙光照
     /// </summary>
     public static class GestureRecordingSceneBuilder
     {
         public const string ScenePath = "Assets/FestivalSIM/Scenes/Dev/GestureRecording.unity";
+        public const string HandMaterialPath = "Assets/FestivalSIM/Materials/HandSkeleton.mat";
+
+        const string UnlitShaderName = "Universal Render Pipeline/Unlit";
+        const string BaseColorProperty = "_BaseColor";
+
+        // 全工程是 Gamma 色彩空间，颜色值原样显示；橙色在浅色地面和天空上都看得清
+        static readonly Color HandColor = new Color(1f, 0.55f, 0.1f);
 
         // XRI Starter Assets 的 XR Origin (XR Rig) 预制体
         const string XrOriginPrefabGuid = "f6336ac4ac8b4d34bc5072418cdc62a0";
@@ -67,7 +74,8 @@ namespace FestivalSIM.Recording.EditorTools
             XROrigin origin = CreateXrOrigin(scene);
             new GameObject("XR Interaction Manager").AddComponent<XRInteractionManager>();
             Text hint = CreateHeadsetHint(origin.Camera.transform);
-            CreateRecorder(target.transform, hint);
+            HandSkeletonView handView = CreateHandSkeleton(origin);
+            CreateRecorder(target.transform, hint, handView);
 
             EnsureFolder("Assets/FestivalSIM/Scenes");
             EnsureFolder("Assets/FestivalSIM/Scenes/Dev");
@@ -166,7 +174,45 @@ namespace FestivalSIM.Recording.EditorTools
             return text;
         }
 
-        static void CreateRecorder(Transform target, Text hint)
+        // 和头显相机同在 Camera Offset 下，手部关节的追踪空间坐标直接当本地坐标用
+        static HandSkeletonView CreateHandSkeleton(XROrigin origin)
+        {
+            EnsureFolder("Assets/FestivalSIM/Materials");
+            Material handMaterial = EnsureMaterial(HandMaterialPath, UnlitShaderName, HandColor);
+
+            GameObject skeletonObject = new GameObject("Hand Skeleton");
+            skeletonObject.transform.SetParent(origin.CameraFloorOffsetObject.transform, false);
+            HandSkeletonView view = skeletonObject.AddComponent<HandSkeletonView>();
+            SetReference(view, "_handMaterial", handMaterial);
+            return view;
+        }
+
+        static Material EnsureMaterial(string path, string shaderName, Color color)
+        {
+            Shader shader = Shader.Find(shaderName);
+            if (shader == null)
+            {
+                throw new InvalidOperationException("找不到着色器 " + shaderName);
+            }
+
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material == null)
+            {
+                material = new Material(shader);
+                AssetDatabase.CreateAsset(material, path);
+            }
+            else
+            {
+                material.shader = shader;
+            }
+
+            material.SetColor(BaseColorProperty, color);
+            EditorUtility.SetDirty(material);
+            AssetDatabase.SaveAssets();
+            return material;
+        }
+
+        static void CreateRecorder(Transform target, Text hint, HandSkeletonView handView)
         {
             GameObject recorderObject = new GameObject("Gesture Recorder");
             MicrophoneCapture microphone = recorderObject.AddComponent<MicrophoneCapture>();
@@ -181,6 +227,7 @@ namespace FestivalSIM.Recording.EditorTools
             SetReference(view, "_recorder", recorder);
             SetReference(view, "_headsetText", hint);
             SetReference(selfTest, "_recorder", recorder);
+            SetReference(selfTest, "_handView", handView);
         }
 
         static void SetReference(UnityEngine.Object owner, string field, UnityEngine.Object value)
