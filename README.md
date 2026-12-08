@@ -58,7 +58,7 @@ FestivalSIM/
 ├── Packages/wu.yize.gsplat/     3DGS 渲染插件 gsplat-unity
 ├── docs/
 │   ├── proposal/                开题材料
-│   ├── design/                  原型设计、目标设备
+│   ├── design/                  原型设计、交互策划案、目标设备
 │   └── manuals/                 给在 VR 电脑上测试的同学看的手册
 ├── tools/scene/                 3DGS 重建与风格化的流程脚本
 ├── external/                    第三方代码（子仓库）：ReGS、原版 3D Gaussian Splatting
