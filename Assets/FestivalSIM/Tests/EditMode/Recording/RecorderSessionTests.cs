@@ -51,7 +51,7 @@ namespace FestivalSIM.Tests.EditMode
             RecorderCommand command = session.PressRecord(2.5, Clock, true);
 
             Assert.That(command.Kind, Is.EqualTo(RecorderCommandKind.StartTake));
-            Assert.That(command.TakeName, Is.EqualTo("20261203-143005_wave_right_001"));
+            Assert.That(command.TakeName, Is.EqualTo("20261203-143005_wave_001"));
             Assert.That(command.Time, Is.EqualTo(2.5));
             Assert.That(session.Status.TakeName, Is.EqualTo(command.TakeName));
             Assert.That(session.Status.TakeStartTime, Is.EqualTo(2.5));
@@ -69,9 +69,9 @@ namespace FestivalSIM.Tests.EditMode
             session.PressLabel("2");
             string third = session.PressRecord(0.8, Clock, true).TakeName;
 
-            Assert.That(first, Is.EqualTo("20261203-143005_wave_right_001"));
-            Assert.That(second, Is.EqualTo("20261203-143005_wave_right_002"));
-            Assert.That(third, Is.EqualTo("20261203-143005_touch_right_001"));
+            Assert.That(first, Is.EqualTo("20261203-143005_wave_001"));
+            Assert.That(second, Is.EqualTo("20261203-143005_wave_002"));
+            Assert.That(third, Is.EqualTo("20261203-143005_touch_001"));
         }
 
         [Test]
@@ -81,7 +81,7 @@ namespace FestivalSIM.Tests.EditMode
             session.PressRecord(0, Clock, true);
 
             Assert.That(session.PressLabel("2").Kind, Is.EqualTo(RecorderCommandKind.Rejected));
-            Assert.That(session.Status.Label.Name, Is.EqualTo("wave_right"));
+            Assert.That(session.Status.Label.Name, Is.EqualTo("wave"));
             Assert.That(session.PressNextMicrophone().Kind, Is.EqualTo(RecorderCommandKind.Rejected));
             StringAssert.Contains("麦克风", session.Status.Notice);
             Assert.That(session.PressNextCamera().Kind, Is.EqualTo(RecorderCommandKind.Rejected));
@@ -97,11 +97,11 @@ namespace FestivalSIM.Tests.EditMode
             RecorderCommand label = session.PressLabel("3");
 
             Assert.That(label.Kind, Is.EqualTo(RecorderCommandKind.LabelSelected));
-            Assert.That(session.Status.Label.Name, Is.EqualTo("grab_right"));
+            Assert.That(session.Status.Label.Name, Is.EqualTo("grab"));
             Assert.That(session.PressNextMicrophone().Kind, Is.EqualTo(RecorderCommandKind.SwitchMicrophone));
             Assert.That(session.PressNextCamera().Kind, Is.EqualTo(RecorderCommandKind.SwitchCamera));
             Assert.That(session.PressLabel("x").Kind, Is.EqualTo(RecorderCommandKind.Rejected));
-            Assert.That(session.Status.Label.Name, Is.EqualTo("grab_right"));
+            Assert.That(session.Status.Label.Name, Is.EqualTo("grab"));
         }
 
         [Test]
@@ -152,7 +152,7 @@ namespace FestivalSIM.Tests.EditMode
 
             Assert.That(command.Kind, Is.EqualTo(RecorderCommandKind.StopTake));
             Assert.That(command.StopReason, Is.EqualTo(StopReason.LayoutChanged));
-            Assert.That(command.TakeName, Is.EqualTo("20261203-143005_wave_right_001"));
+            Assert.That(command.TakeName, Is.EqualTo("20261203-143005_wave_001"));
             Assert.That(session.Status.IsRecording, Is.False);
         }
 

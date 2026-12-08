@@ -17,8 +17,8 @@ namespace FestivalSIM.Tests.EditMode
 
             Assert.That(table.Entries.Count, Is.EqualTo(LabelTable.MaxLabels));
             Assert.That(table.Entries[0].Key, Is.EqualTo("1"));
-            Assert.That(table.Entries[0].Name, Is.EqualTo("wave_right"));
-            Assert.That(table.TryFindByKey("4", out LabelEntry left) && left.Name == "wave_left", Is.True);
+            Assert.That(table.Entries[0].Name, Is.EqualTo("wave"));
+            Assert.That(table.TryFindByKey("4", out LabelEntry fist) && fist.Name == "fist", Is.True);
             Assert.That(table.TryFindByKey("7", out LabelEntry blow) && blow.Name == "blow", Is.True);
             Assert.That(table.TryFindByKey("0", out LabelEntry check) && check.Name == "check", Is.True);
             Assert.That(table.TryFindByKey("x", out _), Is.False);
