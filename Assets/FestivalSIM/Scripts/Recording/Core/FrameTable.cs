@@ -37,7 +37,8 @@ namespace FestivalSIM.Recording.Core
             }
 
             _columns = new ColumnSpec[columns.Count];
-            _indexByName = new Dictionary<string, int>(columns.Count, StringComparer.Ordinal);
+            // 列名来自 Input System 的控件路径，它本身不分大小写，设备给出的路径是全小写（例如 hmd.istracked）
+            _indexByName = new Dictionary<string, int>(columns.Count, StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < columns.Count; i++)
             {
                 ColumnSpec column = columns[i];
@@ -66,7 +67,7 @@ namespace FestivalSIM.Recording.Core
         public int RowCount => _rowCount;
 
         /// <summary>
-        /// 列名对应的列号，没有这一列时返回 -1
+        /// 列名对应的列号，不分大小写；没有这一列时返回 -1
         /// </summary>
         public int IndexOf(string name)
         {

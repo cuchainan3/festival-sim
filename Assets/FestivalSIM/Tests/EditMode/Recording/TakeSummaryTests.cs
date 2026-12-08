@@ -90,6 +90,35 @@ namespace FestivalSIM.Tests.EditMode
         }
 
         [Test]
+        public void TrackingColumnsInLowercase_AreFound()
+        {
+            // 真机上 Input System 给出的控件路径是全小写，列名就是 hmd.istracked 这样
+            List<ColumnSpec> columns = new List<ColumnSpec>(FrameColumns.FixedFrameColumns)
+            {
+                new ColumnSpec("hmd.istracked", ColumnValueType.Float),
+            };
+            FrameTable frames = new FrameTable(columns);
+            double[] hmdTracked = { 1, 1, 0, 1 };
+            for (int i = 0; i < hmdTracked.Length; i++)
+            {
+                Span<double> row = frames.AppendRow();
+                row[0] = i * 0.011;
+                row[1] = i;
+                row[2] = 0.011;
+                row[3] = 1;
+                row[6] = hmdTracked[i];
+            }
+
+            Take take = new Take(new TakeMeta(), frames, null, null, null);
+            take.AddEvent(0, TakeEventKind.Start, "wave");
+            take.AddEvent(0.044, TakeEventKind.Stop, "manual");
+
+            TakeSummary summary = TakeSummary.FromTake(take, "20261208-195841_wave_001", 0);
+
+            Assert.That(summary.HmdTrackingLossRatio, Is.EqualTo(0.25).Within(Tolerance));
+        }
+
+        [Test]
         public void WristToControllerSpread_SkipsNaNAndMatchesHandCalculation()
         {
             List<ColumnSpec> frameColumns = new List<ColumnSpec>(FrameColumns.FixedFrameColumns)
