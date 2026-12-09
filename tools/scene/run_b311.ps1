@@ -1,15 +1,16 @@
 ﻿# 跑 B311 重建流程的一步；每步按退出码、预期产物和结束标记判断成败
-# 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm|refine|align|candidates> [-Workers N] [-Mapper global|incremental] [-Force]
+# 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm|refine|align|candidates> [-Workers N] [-Mapper global|incremental] [-ReuseMatches] [-Force]
 # frames：从原片抽帧到 data\b311\frames，检查，按 3DGS 的载入方式量内存；前后核对原片没被改动
 # sfm：COLMAP 提特征、配对（同段相邻、画面相似、锚帧两两）、建模到 data\b311\colmap，检查注册情况；前后核对帧没被改动
 # refine：去掉误差大的三维点、整体平差，再去掉三维点观测太少（位置约束不住）的帧，到 data\b311\colmap\refined，检查误差
 # align：算到世界坐标的变换，套到模型上，去畸变到 data\b311\dataset，另存缩小一半的 images_2，检查对齐和 3DGS 读得进
 # candidates：参考视角候选的打分和缩略图，到 data\refs\b311\candidates
-# -Force：输出已存在时删掉重跑；-Mapper：建模用全局（默认）还是增量
+# -Force：输出已存在时删掉重跑；-Mapper：建模用全局（默认）还是增量；-ReuseMatches：sfm 沿用已有的特征和配对，只重新建模
 param(
     [Parameter(Mandatory)][ValidateSet('frames', 'sfm', 'refine', 'align', 'candidates')][string]$Step,
     [int]$Workers = 6,
     [ValidateSet('global', 'incremental')][string]$Mapper = 'global',
+    [switch]$ReuseMatches,
     [switch]$Force
 )
 
@@ -92,50 +93,65 @@ function Invoke-Sfm {
     Assert-Exists -Paths @($SceneColmapExe, $SceneVocabTree) -Hint '；先运行 setup_colmap.ps1'
     Assert-Exists -Paths @((Join-Path $FramesDir 'frames.csv')) -Hint '；先跑 -Step frames'
     $before = Get-DirSnapshot -Path $FramesDir
-    $dir = New-StepOutput -Path $ColmapDir -Root $B311Root -Force:$Force
+    if ($ReuseMatches) {
+        # 配对要二十多分钟，换建模方式时沿用；只删掉旧的建模结果
+        $dir = $ColmapDir
+        Assert-Exists -Paths @((Join-Path $dir 'database.db')) -Hint '；没有已有的配对，去掉 -ReuseMatches'
+        foreach ($name in @('sparse', 'text')) {
+            $old = Join-Path $dir $name
+            if (Test-Path -LiteralPath $old) {
+                Remove-Item -LiteralPath (Assert-UnderRoot -Path $old -Root $dir) -Recurse -Force
+            }
+        }
+    }
+    else {
+        $dir = New-StepOutput -Path $ColmapDir -Root $B311Root -Force:$Force
+    }
     $database = Join-Path $dir 'database.db'
     $sparse = Join-Path $dir 'sparse'
     $colmap = $B311.colmap
 
-    Invoke-SceneStep -Script $ScriptName -Step 'sfm-lists' -Action {
-        # 帧目录里还有 csv、json，提特征只给 JPEG 的名单；锚帧两两成对，交给 matches_importer
-        $rows = @(Import-Csv -LiteralPath (Join-Path $FramesDir 'frames.csv') -Encoding UTF8)
-        $utf8 = New-Object Text.UTF8Encoding $false
-        [IO.File]::WriteAllLines((Join-Path $dir 'image_list.txt'), [string[]]@($rows | ForEach-Object { $_.file }), $utf8)
-        $anchors = @($rows | Where-Object { $_.kind -ne 'window' } | ForEach-Object { $_.file })
-        $pairs = New-Object Collections.Generic.List[string]
-        for ($i = 0; $i -lt $anchors.Count; $i++) {
-            for ($j = $i + 1; $j -lt $anchors.Count; $j++) {
-                $pairs.Add($anchors[$i] + ' ' + $anchors[$j])
+    if (-not $ReuseMatches) {
+        Invoke-SceneStep -Script $ScriptName -Step 'sfm-lists' -Action {
+            # 帧目录里还有 csv、json，提特征只给 JPEG 的名单；锚帧两两成对，交给 matches_importer
+            $rows = @(Import-Csv -LiteralPath (Join-Path $FramesDir 'frames.csv') -Encoding UTF8)
+            $utf8 = New-Object Text.UTF8Encoding $false
+            [IO.File]::WriteAllLines((Join-Path $dir 'image_list.txt'), [string[]]@($rows | ForEach-Object { $_.file }), $utf8)
+            $anchors = @($rows | Where-Object { $_.kind -ne 'window' } | ForEach-Object { $_.file })
+            $pairs = New-Object Collections.Generic.List[string]
+            for ($i = 0; $i -lt $anchors.Count; $i++) {
+                for ($j = $i + 1; $j -lt $anchors.Count; $j++) {
+                    $pairs.Add($anchors[$i] + ' ' + $anchors[$j])
+                }
             }
+            [IO.File]::WriteAllLines((Join-Path $dir 'anchor_pairs.txt'), $pairs.ToArray(), $utf8)
+            '{0} 张帧，{1} 张锚帧，{2} 对' -f $rows.Count, $anchors.Count, $pairs.Count
         }
-        [IO.File]::WriteAllLines((Join-Path $dir 'anchor_pairs.txt'), $pairs.ToArray(), $utf8)
-        '{0} 张帧，{1} 张锚帧，{2} 对' -f $rows.Count, $anchors.Count, $pairs.Count
-    }
 
-    # 全部帧共用一个相机；初值取阶段 1 试跑估出的两个焦距的平均，主点在中心，畸变从 0 开始
-    $params = '{0},{0},1920,1080,0,0,0,0' -f $colmap.initial_focal
-    Invoke-SceneStep -Script $ScriptName -Step 'sfm-features' -Action {
-        Invoke-Colmap -Name 'sfm-features' -ArgumentList @(
-            'feature_extractor', '--database_path', $database, '--image_path', $FramesDir,
-            '--image_list_path', (Join-Path $dir 'image_list.txt'),
-            '--ImageReader.camera_model', $colmap.camera_model, '--ImageReader.single_camera', '1',
-            '--ImageReader.camera_params', $params, '--FeatureExtraction.use_gpu', '1')
-    }
-    Invoke-SceneStep -Script $ScriptName -Step 'sfm-sequential' -Action {
-        Invoke-Colmap -Name 'sfm-sequential' -ArgumentList @(
-            'sequential_matcher', '--database_path', $database,
-            '--SequentialMatching.overlap', "$($colmap.sequential_overlap)", '--FeatureMatching.use_gpu', '1')
-    }
-    Invoke-SceneStep -Script $ScriptName -Step 'sfm-vocab-tree' -Action {
-        Invoke-Colmap -Name 'sfm-vocab-tree' -ArgumentList @(
-            'vocab_tree_matcher', '--database_path', $database, '--VocabTreeMatching.vocab_tree_path', $SceneVocabTree,
-            '--VocabTreeMatching.num_images', "$($colmap.vocab_tree_images)", '--FeatureMatching.use_gpu', '1')
-    }
-    Invoke-SceneStep -Script $ScriptName -Step 'sfm-anchor-pairs' -Action {
-        Invoke-Colmap -Name 'sfm-anchor-pairs' -ArgumentList @(
-            'matches_importer', '--database_path', $database, '--match_list_path', (Join-Path $dir 'anchor_pairs.txt'),
-            '--match_type', 'pairs', '--FeatureMatching.use_gpu', '1')
+        # 全部帧共用一个相机；初值取阶段 1 试跑估出的两个焦距的平均，主点在中心，畸变从 0 开始
+        $params = '{0},{0},1920,1080,0,0,0,0' -f $colmap.initial_focal
+        Invoke-SceneStep -Script $ScriptName -Step 'sfm-features' -Action {
+            Invoke-Colmap -Name 'sfm-features' -ArgumentList @(
+                'feature_extractor', '--database_path', $database, '--image_path', $FramesDir,
+                '--image_list_path', (Join-Path $dir 'image_list.txt'),
+                '--ImageReader.camera_model', $colmap.camera_model, '--ImageReader.single_camera', '1',
+                '--ImageReader.camera_params', $params, '--FeatureExtraction.use_gpu', '1')
+        }
+        Invoke-SceneStep -Script $ScriptName -Step 'sfm-sequential' -Action {
+            Invoke-Colmap -Name 'sfm-sequential' -ArgumentList @(
+                'sequential_matcher', '--database_path', $database,
+                '--SequentialMatching.overlap', "$($colmap.sequential_overlap)", '--FeatureMatching.use_gpu', '1')
+        }
+        Invoke-SceneStep -Script $ScriptName -Step 'sfm-vocab-tree' -Action {
+            Invoke-Colmap -Name 'sfm-vocab-tree' -ArgumentList @(
+                'vocab_tree_matcher', '--database_path', $database, '--VocabTreeMatching.vocab_tree_path', $SceneVocabTree,
+                '--VocabTreeMatching.num_images', "$($colmap.vocab_tree_images)", '--FeatureMatching.use_gpu', '1')
+        }
+        Invoke-SceneStep -Script $ScriptName -Step 'sfm-anchor-pairs' -Action {
+            Invoke-Colmap -Name 'sfm-anchor-pairs' -ArgumentList @(
+                'matches_importer', '--database_path', $database, '--match_list_path', (Join-Path $dir 'anchor_pairs.txt'),
+                '--match_type', 'pairs', '--FeatureMatching.use_gpu', '1')
+        }
     }
     Invoke-SceneStep -Script $ScriptName -Step "sfm-mapper-$Mapper" -Action {
         New-Item -ItemType Directory -Path $sparse | Out-Null
