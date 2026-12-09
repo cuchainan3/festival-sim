@@ -1,21 +1,25 @@
 using System;
 using FestivalSIM.Interaction;
 using FestivalSIM.Interaction.EditorTools;
+using FestivalSIM.Interaction.Toolkit;
 using Unity.XR.CoreUtils;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
+using UnityEngine.XR.Hands;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Inputs;
+using UnityEngine.XR.Interaction.Toolkit.Inputs.Readers;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using UnityEngine.XR.Interaction.Toolkit.UI;
 
 namespace FestivalSIM.Flow.EditorTools
 {
     /// <summary>
-    /// 生成主场景 Scenes/Main.unity：带手的 XR Origin（手常开、没有手柄、不能移动）、FestivalSystem、节日切换和数据入口、
-    /// EventSystem、XR Interaction Manager，Editor 里没接头显时用的模拟器；不放灯，光照由当前节日的场景管
+    /// 生成主场景 Scenes/Main.unity：带手的 XR Origin（手常开、没有手柄、不能移动，捏合接到 XRI 的"选中"）、FestivalSystem、
+    /// 节日切换（挥手或 PageDown）和数据入口、EventSystem、XR Interaction Manager，Editor 里没接头显时用的模拟器；不放灯
     /// 场景由这里生成，出错时改这里重新生成，不在 Editor 里手改
     /// </summary>
     public static class MainSceneBuilder
@@ -28,6 +32,7 @@ namespace FestivalSIM.Flow.EditorTools
 
         const string EditorOnlyTag = "EditorOnly";
         const string HandVisualizerName = "Hand Visualizer";
+        const string SelectInputField = "m_SelectInput";
 
         [MenuItem("FestivalSIM/生成主场景")]
         public static void Build()
@@ -146,16 +151,25 @@ namespace FestivalSIM.Flow.EditorTools
             SwitchTrigger trigger = systemObject.AddComponent<SwitchTrigger>();
             HandTracking hands = systemObject.AddComponent<HandTracking>();
             MicrophoneInput microphone = systemObject.AddComponent<MicrophoneInput>();
+            WaveDetector wave = systemObject.AddComponent<WaveDetector>();
             FestivalSystem system = systemObject.AddComponent<FestivalSystem>();
-            systemObject.AddComponent<FrameworkDebugView>();
+            FrameworkDebugView debugView = systemObject.AddComponent<FrameworkDebugView>();
             SceneBuildUtility.SetReference(flow, "_sequence", FestivalSceneCreator.LoadOrCreateSequence());
             SceneBuildUtility.SetReference(trigger, "_flow", flow);
             SceneBuildUtility.SetReference(trigger, "_head", origin.Camera.transform);
+            SceneBuildUtility.SetReference(trigger, "_wave", wave);
+            SceneBuildUtility.SetReference(wave, "_hands", hands);
             SceneBuildUtility.SetReference(hands, "_origin", origin);
             SceneBuildUtility.SetReference(system, "_flow", flow);
             SceneBuildUtility.SetReference(system, "_hands", hands);
             SceneBuildUtility.SetReference(system, "_microphone", microphone);
             SceneBuildUtility.SetReference(system, "_origin", origin);
+
+            PinchDetector leftPinch = CreatePinch(systemObject.transform, hands, Handedness.Left);
+            PinchDetector rightPinch = CreatePinch(systemObject.transform, hands, Handedness.Right);
+            ConnectPinchToSelect(origin, leftPinch, rightPinch);
+            SceneBuildUtility.SetReference(debugView, "_leftPinch", leftPinch);
+            SceneBuildUtility.SetReference(debugView, "_rightPinch", rightPinch);
 
             // 标了 EditorOnly 的物体打包时被去掉，对模拟器预制体的引用也就不进包
             GameObject simulatorObject = new GameObject("Simulator Fallback (Editor only)");
@@ -170,6 +184,49 @@ namespace FestivalSIM.Flow.EditorTools
 
             SceneBuildUtility.SetReference(fallback, "_simulatorPrefab", simulatorPrefab);
             SceneBuildUtility.SetReference(fallback, "_microphone", microphone);
+        }
+
+        static PinchDetector CreatePinch(Transform parent, HandTracking hands, Handedness hand)
+        {
+            GameObject pinchObject = new GameObject(hand + " Pinch");
+            pinchObject.transform.SetParent(parent, false);
+            PinchDetector pinch = pinchObject.AddComponent<PinchDetector>();
+            SceneBuildUtility.SetReference(pinch, "_hands", hands);
+            SceneBuildUtility.SetInt(pinch, "_hand", (int)hand);
+            return pinch;
+        }
+
+        // 示例里手的"选中"读的动作只接 Meta 的手、OpenXR 手部交互等设备，SteamVR 只开手部追踪时和模拟器都不给；
+        // 改成对象引用模式，读同侧的 PinchDetector（从关节算的捏合），原来的 Select Input 物体留着、不再被读
+        static void ConnectPinchToSelect(XROrigin origin, PinchDetector left, PinchDetector right)
+        {
+            int connected = 0;
+            foreach (NearFarInteractor interactor in origin.GetComponentsInChildren<NearFarInteractor>(true))
+            {
+                PinchDetector pinch = null;
+                if (interactor.handedness == InteractorHandedness.Left)
+                {
+                    pinch = left;
+                }
+                else if (interactor.handedness == InteractorHandedness.Right)
+                {
+                    pinch = right;
+                }
+
+                if (pinch == null)
+                {
+                    throw new InvalidOperationException("近远交互器 " + interactor.name + " 没有设左右手，示例的结构变了");
+                }
+
+                SceneBuildUtility.SetInt(interactor, SelectInputField + ".m_InputSourceMode", (int)XRInputButtonReader.InputSourceMode.ObjectReference);
+                SceneBuildUtility.SetReference(interactor, SelectInputField + ".m_ObjectReferenceObject", pinch);
+                connected++;
+            }
+
+            if (connected != 2)
+            {
+                throw new InvalidOperationException("应当有左右两个近远交互器，找到 " + connected + " 个，示例的结构变了");
+            }
         }
     }
 }

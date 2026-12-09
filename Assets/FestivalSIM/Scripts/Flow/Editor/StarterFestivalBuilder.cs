@@ -76,8 +76,8 @@ namespace FestivalSIM.Flow.EditorTools
         static void BuildSample()
         {
             FestivalSceneCreator.EnsureModule(SampleName);
-            Type statusType = FindSampleType(StatusDisplayType);
-            Type leaveLockType = FindSampleType(LeaveLockType);
+            Type statusType = SceneBuildUtility.FindFestivalType(StatusDisplayType);
+            Type leaveLockType = SceneBuildUtility.FindFestivalType(LeaveLockType);
 
             Scene scene = FestivalSceneCreator.NewFestivalScene(SampleName, out Transform root);
             FestivalScene festival = root.GetComponent<FestivalScene>();
@@ -95,17 +95,6 @@ namespace FestivalSIM.Flow.EditorTools
             SceneBuildUtility.SetReference(leaveLock, "_festival", festival);
 
             FestivalSceneCreator.SaveFestivalScene(scene, SampleName);
-        }
-
-        static Type FindSampleType(string typeName)
-        {
-            Type type = Type.GetType(typeName);
-            if (type == null)
-            {
-                throw new InvalidOperationException("找不到 " + typeName + "：Scripts/Sample/ 的脚本要先编译好");
-            }
-
-            return type;
         }
 
         // 状态牌：上面是文字，下面是麦克风电平条（SampleStatusDisplay 横向缩放 Bar）

@@ -5,7 +5,7 @@ using UnityEngine;
 namespace FestivalSIM.Flow.EditorTools
 {
     /// <summary>
-    /// Flow 的场景工具共用的几件事：按字段名设序列化引用、逐级建目录、批处理入口的退出码
+    /// Flow 的场景工具共用的几件事：按字段名设序列化引用和数值、按名字找节日模块的类型、逐级建目录、批处理入口的退出码
     /// </summary>
     internal static class SceneBuildUtility
     {
@@ -33,14 +33,43 @@ namespace FestivalSIM.Flow.EditorTools
         public static void SetReference(UnityEngine.Object owner, string field, UnityEngine.Object value)
         {
             SerializedObject serialized = new SerializedObject(owner);
+            FindProperty(serialized, field).objectReferenceValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /// <summary>
+        /// 设整数或枚举字段（枚举按它的数值）；field 可以是 "a.b" 这样的嵌套路径
+        /// </summary>
+        public static void SetInt(UnityEngine.Object owner, string field, int value)
+        {
+            SerializedObject serialized = new SerializedObject(owner);
+            FindProperty(serialized, field).intValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /// <summary>
+        /// 按"类型全名, 程序集名"找节日模块里的类型（Flow.EditorTools 不引用节日的程序集）；找不到时抛异常，多半是那边的脚本还没编译好
+        /// </summary>
+        public static Type FindFestivalType(string typeName)
+        {
+            Type type = Type.GetType(typeName);
+            if (type == null)
+            {
+                throw new InvalidOperationException("找不到 " + typeName + "：节日模块的脚本要先编译好");
+            }
+
+            return type;
+        }
+
+        static SerializedProperty FindProperty(SerializedObject serialized, string field)
+        {
             SerializedProperty property = serialized.FindProperty(field);
             if (property == null)
             {
-                throw new InvalidOperationException(owner.GetType().Name + " 没有序列化字段 " + field);
+                throw new InvalidOperationException(serialized.targetObject.GetType().Name + " 没有序列化字段 " + field);
             }
 
-            property.objectReferenceValue = value;
-            serialized.ApplyModifiedPropertiesWithoutUndo();
+            return property;
         }
 
         /// <summary>

@@ -3,6 +3,7 @@ using System.Linq;
 using FestivalSIM.Flow;
 using FestivalSIM.Flow.EditorTools;
 using FestivalSIM.Interaction;
+using FestivalSIM.Interaction.Toolkit;
 using NUnit.Framework;
 using Unity.XR.CoreUtils;
 using UnityEditor;
@@ -10,8 +11,11 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
+using UnityEngine.XR.Hands;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Inputs;
+using UnityEngine.XR.Interaction.Toolkit.Inputs.Readers;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion;
 
 namespace FestivalSIM.Tests.EditMode
@@ -118,6 +122,31 @@ namespace FestivalSIM.Tests.EditMode
             SerializedObject trigger = new SerializedObject(Find<SwitchTrigger>().Single());
             Assert.That(trigger.FindProperty("_flow").objectReferenceValue, Is.SameAs(flow));
             Assert.That(trigger.FindProperty("_head").objectReferenceValue, Is.SameAs(system.Origin.Camera.transform));
+        }
+
+        [Test]
+        public void Pinch_DrivesSelectOfBothNearFarInteractors()
+        {
+            List<NearFarInteractor> interactors = Find<NearFarInteractor>();
+            Assert.That(interactors, Has.Count.EqualTo(2), "左右手各一个近远交互器");
+            foreach (NearFarInteractor interactor in interactors)
+            {
+                Assert.That(interactor.selectInput.inputSourceMode, Is.EqualTo(XRInputButtonReader.InputSourceMode.ObjectReference),
+                    interactor.name + " 的选中应当读对象引用");
+                PinchDetector pinch = interactor.selectInput.GetObjectReference() as PinchDetector;
+                Assert.That(pinch, Is.Not.Null, interactor.name + " 的选中应当读 PinchDetector");
+                Handedness expected = interactor.handedness == InteractorHandedness.Left ? Handedness.Left : Handedness.Right;
+                Assert.That(pinch.Hand, Is.EqualTo(expected), interactor.name + " 读的应当是同侧的手");
+            }
+        }
+
+        [Test]
+        public void Wave_IsWiredToSwitchTrigger()
+        {
+            WaveDetector wave = Find<WaveDetector>().Single();
+            SerializedObject trigger = new SerializedObject(Find<SwitchTrigger>().Single());
+            Assert.That(trigger.FindProperty("_wave").objectReferenceValue, Is.SameAs(wave));
+            Assert.That(new SerializedObject(wave).FindProperty("_hands").objectReferenceValue, Is.SameAs(Find<HandTracking>().Single()));
         }
     }
 }
