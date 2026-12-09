@@ -27,6 +27,7 @@ namespace FestivalSIM.Flow.EditorTools
         public const string SimulatorPrefabGuid = "58d0a4ac86f2348deb02f3880c71378e";
 
         const string EditorOnlyTag = "EditorOnly";
+        const string HandVisualizerName = "Hand Visualizer";
 
         [MenuItem("FestivalSIM/生成主场景")]
         public static void Build()
@@ -109,6 +110,21 @@ namespace FestivalSIM.Flow.EditorTools
             foreach (GameObject hand in hands)
             {
                 hand.SetActive(true);
+            }
+
+            RemoveHandVisualizer(origin);
+        }
+
+        // 示例里的 Hand Visualizer 用的是 XR Hands 的 HandVisualizer 示例脚本（没导入），只画调试用的关节；
+        // 手的模型由手的物体上的 XRHandMeshController 驱动，不靠它；留着每次加载都报脚本丢失
+        static void RemoveHandVisualizer(XROrigin origin)
+        {
+            foreach (Transform child in origin.GetComponentsInChildren<Transform>(true))
+            {
+                if (child != null && child.name == HandVisualizerName)
+                {
+                    RemoveGameObject(child.gameObject);
+                }
             }
         }
 

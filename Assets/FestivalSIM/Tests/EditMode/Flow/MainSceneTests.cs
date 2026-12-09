@@ -80,6 +80,15 @@ namespace FestivalSIM.Tests.EditMode
         }
 
         [Test]
+        public void NoMissingScripts()
+        {
+            List<string> broken = Find<Transform>()
+                .Where(t => GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(t.gameObject) > 0)
+                .Select(t => t.name).ToList();
+            Assert.That(broken, Is.Empty, "脚本丢失的物体：" + string.Join("、", broken));
+        }
+
+        [Test]
         public void FestivalSystem_ReferencesAreWired()
         {
             FestivalSystem system = Find<FestivalSystem>().Single();
