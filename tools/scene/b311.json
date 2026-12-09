@@ -1,0 +1,16 @@
+{
+  "raw_subdir": "2026-12-08",
+  "video_pattern": "DJI_*_D.MP4",
+  "segment_regex": "_(\\d{4})_D\\.MP4$",
+  "expected_segments": 24,
+  "anchor_seconds": 2.0,
+  "window_seconds": 1.0,
+  "sharpness_width": 960,
+  "jpeg_quality": 95,
+  "load_sample_frames": 40,
+  "load_budget_gb": 100,
+  "probe": {
+    "segment": "0621",
+    "frames": 30
+  }
+}
