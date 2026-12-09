@@ -7,8 +7,7 @@
         "FestivalSIM.Flow",
         "FestivalSIM.Interaction",
         "Unity.XR.Hands",
-        "Unity.XR.Interaction.Toolkit",
-        "Unity.InputSystem"
+        "Unity.XR.Interaction.Toolkit"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

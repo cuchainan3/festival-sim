@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Text;
 using FestivalSIM.Flow;
 using FestivalSIM.Interaction;
@@ -8,10 +9,10 @@ using FestivalSIM.Interaction.Toolkit;
 using NUnit.Framework;
 using Unity.Profiling;
 using UnityEngine;
-using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.TestTools;
 using UnityEngine.XR.Hands;
+using UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
 namespace FestivalSIM.Tests.PlayMode
 {
@@ -103,28 +104,28 @@ namespace FestivalSIM.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator SimulatorPinchKey_StartsAPinch()
+        public IEnumerator SimulatedPinchPose_StartsPinchAndDrivesXriSelect()
         {
-            // 模拟器换手型的键：M 是 Pinch（不按 Shift 时作用于右手），O 是 Open；Pinch 手型下拇指尖和食指尖相距 3～5 毫米
-            // Editor 默认只在 Game 窗口有焦点时把键盘交给游戏，批处理里没有窗口：临时换一份设置，让键盘输入都给游戏
-            InputSettings previous = InputSystem.settings;
-            InputSettings settings = UnityEngine.Object.Instantiate(previous);
-            settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
-            InputSystem.settings = settings;
-            Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
-            try
-            {
-                yield return Tap(keyboard, Key.M);
-                yield return WaitFor(() => RightPinch().IsPinching, "按 M 后右手捏住");
-                yield return Tap(keyboard, Key.O);
-                yield return WaitFor(() => !RightPinch().IsPinching, "按 O 后右手松开");
-            }
-            finally
-            {
-                InputSystem.RemoveDevice(keyboard);
-                InputSystem.settings = previous;
-                UnityEngine.Object.Destroy(settings);
-            }
+            // 让模拟器的右手换成 Pinch 手型（拇指尖和食指尖相距 3～5 毫米）：模拟器切手型的方法是 internal 的，经反射调，
+            // 和按 M 键走的是同一个方法；批处理里没有 Game 窗口焦点，模拟按键到不了模拟器
+            XRInteractionSimulator simulator = UnityEngine.Object.FindObjectOfType<XRInteractionSimulator>();
+            SimulatedHandExpressionManager expressions = UnityEngine.Object.FindObjectOfType<SimulatedHandExpressionManager>();
+            Assert.That(simulator, Is.Not.Null);
+            Assert.That(expressions, Is.Not.Null);
+            SimulatedHandExpression pinchPose = expressions.simulatedHandExpressions.Find(expression => expression.name == "Pinch");
+            Assert.That(pinchPose, Is.Not.Null, "模拟器里应当有 Pinch 手型");
+            MethodInfo toggle = typeof(XRInteractionSimulator).GetMethod("ToggleHandExpression", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.That(toggle, Is.Not.Null, "XRI 升级后要核对模拟器切手型的方法");
+
+            PinchDetector right = RightPinch();
+            NearFarInteractor interactor = RightNearFarInteractor();
+            toggle.Invoke(simulator, new object[] { pinchPose, false, true });
+            yield return WaitFor(() => right.IsPinching, "换成 Pinch 手型后右手捏住");
+            Assert.That(interactor.isSelectActive, Is.True, "XRI 右手近远交互器的选中读到了捏合");
+
+            toggle.Invoke(simulator, new object[] { pinchPose, false, true });
+            yield return WaitFor(() => !right.IsPinching, "换回原来的手型后右手松开");
+            Assert.That(interactor.isSelectActive, Is.False);
         }
 
         [UnityTest]
@@ -181,6 +182,20 @@ namespace FestivalSIM.Tests.PlayMode
             gc.Dispose();
         }
 
+        static NearFarInteractor RightNearFarInteractor()
+        {
+            foreach (NearFarInteractor interactor in UnityEngine.Object.FindObjectsOfType<NearFarInteractor>())
+            {
+                if (interactor.handedness == InteractorHandedness.Right)
+                {
+                    return interactor;
+                }
+            }
+
+            Assert.Fail("主场景里没有右手的近远交互器");
+            return null;
+        }
+
         static PinchDetector RightPinch()
         {
             foreach (PinchDetector pinch in UnityEngine.Object.FindObjectsOfType<PinchDetector>())
@@ -212,15 +227,6 @@ namespace FestivalSIM.Tests.PlayMode
             }
 
             Assert.That(condition(), Is.True, "等不到：" + what);
-        }
-
-        static IEnumerator Tap(Keyboard keyboard, Key key)
-        {
-            InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
-            yield return null;
-            yield return null;
-            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
-            yield return null;
         }
 
         // 摆放检查场景时参考：模拟器里头和两只手掌的位置
