@@ -29,10 +29,12 @@
 | `image_metrics.py` | 几个图像度量：清晰度（拉普拉斯方差）、边缘图、相关系数；抽帧和参考视角核对共用 |
 | `setup_colmap.ps1` | 下载 COLMAP 和词汇树、核对哈希、解压到数据目录的 `tools\`；`-Probe` 用几帧走一遍 COLMAP 全流程 |
 | `b311.json` | B311 的参数：原片子目录、段数、锚帧时长、抽帧窗口（VR 站位那几段另有更短的窗口）、JPEG 质量、载入内存预算、COLMAP 试跑用哪一段 |
-| `run_b311.ps1` | 跑 B311 流程的一步（现在有 `frames`），每步按退出码、产物和结束标记判断成败 |
-| `extract_frames.py` | 由 `run_b311.ps1 -Step frames` 调用：从原片挑帧；`measure-load` 按 3DGS 的载入方式量每帧内存 |
+| `run_b311.ps1` | 跑 B311 流程的一步（`frames`、`sfm`、`align`、`candidates`），每步按退出码、产物和结束标记判断成败 |
+| `extract_frames.py` | 由 `run_b311.ps1` 调用：从原片挑帧；`measure-load` 按 3DGS 的载入方式量每帧内存；`half` 给训练缩一半的图 |
+| `align_world.py` | 由 `run_b311.ps1 -Step align` 调用：算把 COLMAP 模型摆进教室世界坐标的相似变换，写变换文件、`alignment.json` 和俯视图；`self-test` 子命令用造出来的教室自测 |
+| `ref_candidates.py` | 由 `run_b311.ps1 -Step candidates` 调用：参考视角候选的打分、筛选和缩略图 |
 | `colmap_model.py` | 读 COLMAP 的文本模型（相机、图像、三维点），四元数转旋转、相机中心 |
-| `check_b311.py` | 检查 B311 每一步的产物：抽帧（`frames`）、COLMAP 试跑（`probe`） |
+| `check_b311.py` | 检查 B311 每一步的产物：抽帧（`frames`）、COLMAP 试跑（`probe`）、建模（`sfm`）、对齐（`align`）、数据集（`dataset`，在原版 3DGS 工作副本里读） |
 | `patches/` | 对第三方代码的全部改动，按仓库分目录 |
 
 ## 怎么跑
