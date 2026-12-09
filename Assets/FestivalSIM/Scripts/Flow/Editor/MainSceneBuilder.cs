@@ -109,6 +109,16 @@ namespace FestivalSIM.Flow.EditorTools
                 }
             }
 
+            // 手柄的射线、传送用的几个稳定原点和抓取点挂在 XR Origin 下面，名字以左右手柄开头；手柄删了它们就没用了
+            foreach (Transform child in origin.GetComponentsInChildren<Transform>(true))
+            {
+                if (child != null && (child.name.StartsWith("Left Controller", StringComparison.Ordinal)
+                    || child.name.StartsWith("Right Controller", StringComparison.Ordinal)))
+                {
+                    RemoveGameObject(child.gameObject);
+                }
+            }
+
             foreach (GameObject hand in hands)
             {
                 hand.SetActive(true);
