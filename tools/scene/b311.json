@@ -5,6 +5,10 @@
   "expected_segments": 24,
   "anchor_seconds": 2.0,
   "window_seconds": 1.0,
+  "vr_station": {
+    "segments": ["0635", "0636", "0637"],
+    "window_seconds": 0.5
+  },
   "sharpness_width": 960,
   "jpeg_quality": 95,
   "load_sample_frames": 40,

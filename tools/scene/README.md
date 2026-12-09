@@ -28,7 +28,7 @@
 | `check_flower.py` | 由 `run_flower.ps1` 调用，检查每一步的产物：训练日志的结束标记和 PSNR、ReGS 能否读入检查点、参考视角对不对得上、渲染图齐不齐 |
 | `image_metrics.py` | 几个图像度量：清晰度（拉普拉斯方差）、边缘图、相关系数；抽帧和参考视角核对共用 |
 | `setup_colmap.ps1` | 下载 COLMAP 和词汇树、核对哈希、解压到数据目录的 `tools\`；`-Probe` 用几帧走一遍 COLMAP 全流程 |
-| `b311.json` | B311 的参数：原片子目录、段数、锚帧时长、抽帧窗口、JPEG 质量、载入内存预算、COLMAP 试跑用哪一段 |
+| `b311.json` | B311 的参数：原片子目录、段数、锚帧时长、抽帧窗口（VR 站位那几段另有更短的窗口）、JPEG 质量、载入内存预算、COLMAP 试跑用哪一段 |
 | `run_b311.ps1` | 跑 B311 流程的一步（现在有 `frames`），每步按退出码、产物和结束标记判断成败 |
 | `extract_frames.py` | 由 `run_b311.ps1 -Step frames` 调用：从原片挑帧；`measure-load` 按 3DGS 的载入方式量每帧内存 |
 | `colmap_model.py` | 读 COLMAP 的文本模型（相机、图像、三维点），四元数转旋转、相机中心 |
@@ -80,7 +80,7 @@
    - 下载的包留在 `cache\`，重装（`-Force`）不用再下。
 
 2. 抽帧：`run_b311.ps1 -Step frames`。并行解码全部原片（默认 6 个进程，`-Workers` 可改），在 5090 那台开发机上约 9 分钟。最后一行是 `RUN_B311_FRAMES_DONE`。
-   - 每段开头、结尾各 2 秒里挑最清楚的一帧作锚帧（拍摄者站在地上的记号处），中间每 1 秒挑最清楚的一帧；原尺寸存成 JPEG，在 `data\b311\frames\`，文件名是"段号_帧号.jpg"。
+   - 每段开头、结尾各 2 秒里挑最清楚的一帧作锚帧（拍摄者站在地上的记号处），中间每 1 秒挑最清楚的一帧，VR 站位那几段（`b311.json` 的 `vr_station`）每 0.5 秒一帧；原尺寸存成 JPEG，在 `data\b311\frames\`，文件名是"段号_帧号.jpg"。
    - `frames.csv` 每帧一行（段号、帧号、时间、清晰度、类别）；`videos.json` 每段的帧率、帧数、时长；`frames_check.json` 是检查结果和清晰度分布；`load_measure.json` 是载入内存的实测和推算。
    - 抽帧前后各记一次原片的文件名、大小、修改时间（`logs\b311-raw-snapshot.txt`），不一样就判失败。
    - 已抽过要重来，加 `-Force`。

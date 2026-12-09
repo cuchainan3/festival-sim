@@ -21,6 +21,7 @@ from collections import defaultdict
 import numpy as np
 
 import colmap_model
+from extract_frames import segment_window
 
 # IJG 的标准亮度量化表（JPEG 规范附录 K），按质量缩放后和文件里的表比较，估出保存时的质量
 STANDARD_LUMA = np.array([
@@ -60,7 +61,8 @@ def check_frames(args):
         if info['frames_read'] != info['frames_meta']:
             problems.append(f'{segment}：读出 {info["frames_read"]} 帧，元数据写 {info["frames_meta"]} 帧')
         anchor_frames = round(config['anchor_seconds'] * info['fps'])
-        expected = math.ceil((info['frames_read'] - 2 * anchor_frames) / info['fps'] / config['window_seconds'])
+        window = segment_window(config, segment)
+        expected = math.ceil((info['frames_read'] - 2 * anchor_frames) / info['fps'] / window)
         if abs(kinds['window'] - expected) > 1:
             problems.append(f'{segment}：窗口帧 {kinds["window"]} 张，按时长应约 {expected:.0f} 张')
         for row in seg_rows:
@@ -74,12 +76,12 @@ def check_frames(args):
         scores = np.array([float(row['sharpness']) for row in seg_rows if row['kind'] == 'window'])
         anchors = [float(row['sharpness']) for row in seg_rows if row['kind'] != 'window']
         segments[segment] = {
-            'seconds': info['seconds'], 'window_frames': int(kinds['window']),
+            'seconds': info['seconds'], 'window_seconds': window, 'window_frames': int(kinds['window']),
             'sharpness_median': round(float(np.median(scores)), 1) if scores.size else None,
             'sharpness_p10': round(float(np.percentile(scores, 10)), 1) if scores.size else None,
             'sharpness_min': round(float(scores.min()), 1) if scores.size else None,
             'anchor_sharpness': [round(v, 1) for v in anchors]}
-        print(f'{segment}：{info["seconds"]:.1f} 秒，窗口帧 {kinds["window"]} 张，清晰度中位数 {segments[segment]["sharpness_median"]}，'
+        print(f'{segment}：{info["seconds"]:.1f} 秒，{window} 秒一帧，窗口帧 {kinds["window"]} 张，清晰度中位数 {segments[segment]["sharpness_median"]}，'
               f'最低 {segments[segment]["sharpness_min"]}，锚帧 {segments[segment]["anchor_sharpness"]}')
 
     all_scores = np.array([float(row['sharpness']) for row in rows])

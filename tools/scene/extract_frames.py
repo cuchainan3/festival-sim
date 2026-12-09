@@ -34,6 +34,14 @@ def load_config(path):
         return json.load(stream)
 
 
+def segment_window(config, segment, default=None):
+    # VR 站位那几段（玩家站的地方）抽得密一些，其余段用统一的窗口；default 用来推算换一种统一窗口的情形
+    station = config['vr_station']
+    if segment in station['segments']:
+        return station['window_seconds']
+    return config['window_seconds'] if default is None else default
+
+
 def list_videos(config, raw_dir):
     pattern = re.compile(config['segment_regex'])
     videos = []
@@ -56,7 +64,7 @@ def extract_video(task):
     fps = capture.get(cv2.CAP_PROP_FPS)
     frames_meta = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
     anchor = int(round(config['anchor_seconds'] * fps))
-    window = config['window_seconds']
+    window = segment_window(config, segment)
     end_start = frames_meta - anchor
     rows = []
     # 当前分组的最佳帧：(清晰度, 帧号, 原图)；分组键是 start、end 或窗口序号
@@ -158,11 +166,11 @@ def private_bytes():
 
 
 def frames_for_window(videos, config, window):
-    # 某个窗口长度下会抽出多少帧：每段两张锚帧，加中间按窗口切出的段数
+    # 其余段的窗口换成 window 时会抽出多少帧：每段两张锚帧，加中间按窗口切出的段数；VR 站位那几段不变
     total = 0
     for info in videos:
         middle = info['frames_read'] / info['fps'] - 2 * config['anchor_seconds']
-        total += 2 + max(0, math.ceil(middle / window))
+        total += 2 + max(0, math.ceil(middle / segment_window(config, info['segment'], window)))
     return total
 
 
