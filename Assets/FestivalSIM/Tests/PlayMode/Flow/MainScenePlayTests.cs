@@ -3,32 +3,22 @@ using FestivalSIM.Flow;
 using FestivalSIM.Interaction;
 using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.XR.Hands;
-#if UNITY_EDITOR
-using UnityEditor.SceneManagement;
-#endif
 
 namespace FestivalSIM.Tests.PlayMode
 {
     /// <summary>
     /// 主场景的冒烟测试：加载后静态入口就绪；没接头显时模拟器出现、进入手的模式；两只手在追踪、手腕在头前方
-    /// 主场景不在 Build Settings 里，所以在 Editor 里用 LoadSceneAsyncInPlayMode 按路径加载
     /// </summary>
     public class MainScenePlayTests
     {
-        const string ScenePath = "Assets/FestivalSIM/Scenes/Main.unity";
         const float TimeoutSeconds = 10f;
 
         [UnityTest]
         public IEnumerator MainScene_WithoutHeadset_SimulatesBothHandsInFrontOfHead()
         {
-#if UNITY_EDITOR
-            yield return EditorSceneManager.LoadSceneAsyncInPlayMode(ScenePath, new LoadSceneParameters(LoadSceneMode.Single));
-#else
-            Assert.Ignore("只在 Editor 里跑");
-#endif
+            yield return MainSceneLoader.Load(null);
             Assert.That(FestivalRuntime.IsReady, Is.True, "加载后 FestivalRuntime 应当就绪");
 
             SimulatorFallback fallback = Object.FindObjectOfType<SimulatorFallback>();

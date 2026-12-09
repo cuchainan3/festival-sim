@@ -10,12 +10,8 @@ using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
-using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.XR.Hands;
-#if UNITY_EDITOR
-using UnityEditor.SceneManagement;
-#endif
 
 namespace FestivalSIM.Tests.PlayMode
 {
@@ -25,7 +21,6 @@ namespace FestivalSIM.Tests.PlayMode
     /// </summary>
     public class ToolkitPlayTests
     {
-        const string MainScenePath = "Assets/FestivalSIM/Scenes/Main.unity";
         const string CheckScenePath = "Assets/FestivalSIM/Scenes/Dev/InteractionCheck.unity";
         const string CheckFestival = "InteractionCheck";
         const float TimeoutSeconds = 10f;
@@ -47,21 +42,15 @@ namespace FestivalSIM.Tests.PlayMode
         [UnitySetUp]
         public IEnumerator StartFromCheckScene()
         {
-#if UNITY_EDITOR
-            FestivalFlow.EditorStartScenePath = CheckScenePath;
-            yield return EditorSceneManager.LoadSceneAsyncInPlayMode(MainScenePath, new LoadSceneParameters(LoadSceneMode.Single));
+            yield return MainSceneLoader.Load(CheckScenePath);
             yield return WaitFor(IsReady, "进入检查场景、两只手都在追踪");
             LogPositions();
-#else
-            Assert.Ignore("只在 Editor 里跑");
-            yield break;
-#endif
         }
 
         [TearDown]
         public void ClearStartPoint()
         {
-            FestivalFlow.EditorStartScenePath = null;
+            MainSceneLoader.ClearStart();
         }
 
         [UnityTest]
