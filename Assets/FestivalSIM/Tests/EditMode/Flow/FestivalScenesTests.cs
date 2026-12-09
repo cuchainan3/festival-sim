@@ -15,7 +15,7 @@ using UnityEngine.XR.Interaction.Toolkit;
 namespace FestivalSIM.Tests.EditMode
 {
     /// <summary>
-    /// 节日场景的结构检查：顺序和 Scenes/Festivals/ 一一对应；每个节日场景只有一个挂 FestivalScene 的根物体，
+    /// 节日场景的结构检查：顺序和 Scenes/Festivals/ 一一对应；每个节日场景（含开发用的检查场景）只有一个挂 FestivalScene 的根物体，
     /// 不含只在主场景里有的东西。组员改了节日场景、改名或挪动以后，在 Test Runner 里跑这一组
     /// </summary>
     public class FestivalScenesTests
@@ -25,6 +25,12 @@ namespace FestivalSIM.Tests.EditMode
             return AssetDatabase.FindAssets("t:Scene", new[] { FestivalSceneCreator.FestivalsFolder })
                 .Select(guid => AssetDatabase.GUIDToAssetPath(guid))
                 .OrderBy(path => path, System.StringComparer.Ordinal);
+        }
+
+        // 结构检查覆盖顺序里的节日和开发用的节日场景
+        static IEnumerable<string> StructureCheckedScenePaths()
+        {
+            return FestivalScenePaths().Concat(new[] { InteractionCheckSceneBuilder.ScenePath });
         }
 
         static FestivalSequence LoadSequence()
@@ -58,7 +64,7 @@ namespace FestivalSIM.Tests.EditMode
                 FestivalSceneCreator.FestivalsFolder + " 下只放顺序里的节日，顺序里的节日都在这里");
         }
 
-        [TestCaseSource(nameof(FestivalScenePaths))]
+        [TestCaseSource(nameof(StructureCheckedScenePaths))]
         public void FestivalScene_HasSingleFestivalRoot_AndNoMainSceneObjects(string path)
         {
             Scene scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
