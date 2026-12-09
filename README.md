@@ -26,7 +26,7 @@ gsplat-unity 渲染高斯 + 叠加可互动的道具与特效 + 手部追踪和�
 
 - **交互**：XR Interaction Toolkit 搭 VR 框架，全程空手。挥手、触碰、捏合这些手的动作，用 HTC 头显的手部追踪（经 XR Hands 读取）或头显摄像头的画面来识别；吹气用头显麦克风。识别具体怎么做还在定：先用 `Recording` 模块的录制程序在 VR 电脑上把这些动作录下来，拿回来离线验证。
 
-- **节日框架**：所有节日共用一个主场景（头显、空手的 XR Origin、节日切换、手和麦克风的读取），每个节日是一个叠加加载的场景。做节日的同学看 [节日开发说明](docs/guides/festival_dev_guide.md)。
+- **节日框架**：所有节日共用一个主场景（头显、空手的 XR Origin、挥手切换节日、手和麦克风的读取），每个节日是一个叠加加载的场景；触碰、捏合、挥手、吹气有现成的简单判断（工具箱），节日可用可不用。做节日的同学看 [节日开发说明](docs/guides/festival_dev_guide.md)。
 
 ## 环境
 
@@ -53,12 +53,12 @@ gsplat-unity 渲染高斯 + 叠加可互动的道具与特效 + 手部追踪和�
 ```text
 FestivalSIM/
 ├── Assets/FestivalSIM/          项目自己的内容
-│   ├── Scripts/                 代码：Flow（主场景和节日切换）、Interaction（手和麦克风的数据入口）、
-│   │                            Sample（示例节日）、每个节日一个目录；Build（打包与全工程设置）、
+│   ├── Scripts/                 代码：Flow（主场景和节日切换）、Interaction（手和麦克风的数据入口、工具箱）、
+│   │                            Sample（示例节日）、InteractionCheck（工具箱检查场景）、每个节日一个目录；Build（打包与全工程设置）、
 │   │                            Recording（手势数据录制）、Splat（3DGS 的导入与查看）
 │   ├── Scenes/Main.unity        主场景，一直在
 │   ├── Scenes/Festivals/        节日场景，一个节日一个，切换时叠加加载
-│   ├── Scenes/Dev/              开发场景：GestureRecording（录手势数据）、SplatViewer（看 3DGS 场景）
+│   ├── Scenes/Dev/              开发场景：GestureRecording（录手势数据）、SplatViewer（看 3DGS 场景）、InteractionCheck（试工具箱）
 │   ├── ScriptableObjects/       配置：FestivalSequence（节日的切换顺序）
 │   ├── Tests/                   自动测试：EditMode/、PlayMode/
 │   └── GaussianSplats/          导入好的 3DGS 数据（不在仓库里，见上）

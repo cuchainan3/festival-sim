@@ -2,7 +2,7 @@
 
 给做节日的同学。这里讲怎样新建一个节日、节日场景里要守哪几条约定、怎样拿到手和麦克风的数据。节日里做什么、代码怎么组织，由你自己定。
 
-框架还在搭：节日切换和数据入口已经能用，触碰、捏合、挥手、吹气这些现成的判断（工具箱）还在做，做好后补进这份说明。
+节日切换、手和麦克风的数据入口、触碰捏合挥手吹气这些现成的判断（工具箱）都能用了；工具箱可用可不用。阈值是估计值，在头显上看过、用录制数据校准后可能还会调。
 
 ## 框架是什么样的
 
@@ -33,12 +33,14 @@
 
 - 打开别的场景（例如 `Scenes/Dev/` 下的录制场景）按 Play，照常从那个场景开始。
 
-- **没接头显时**自动换成 XRI 的模拟器，并直接进入"模拟手"的模式。模拟器的按键看 Game 窗口里它自己的面板（移动头、移动手、换手型）。框架另外用了两个模拟器没占的键：
-  - **PageDown**：切到下一个节日。
-  - **按住 PageUp**：假装在吹气（麦克风电平变成 0.3）。
+- **没接头显时**自动换成 XRI 的模拟器，并直接进入"模拟手"的模式。怎样移动头和手，看 Game 窗口里模拟器自己的面板。
+  - **换手型**（默认换右手，按住 Shift 换左手）：M 捏合（Pinch）、K 抓握（Grab）、N 戳（Poke）、L 竖拇指（Thumb）、P 握拳（Fist）、O 张开（Open）；再按一次同一个键换回来。
+  - 框架另外用了两个模拟器没占的键：**PageDown** 切到下一个节日；**按住 PageUp** 假装在吹气（麦克风电平变成 0.3）。
   - 按键前先点一下 Game 窗口，让它拿到键盘。
 
-- Game 窗口左上角的调试显示写着当前节日、最近一次没切成功的原因、手在不在、麦克风电平。
+- Game 窗口左上角的调试显示写着当前节日、最近一次没切成功的原因、手在不在、两只手捏没捏住、麦克风电平。
+
+- **工具箱检查场景** `Scenes/Dev/InteractionCheck.unity`：打开它按 Play，可以试碰、捏、挥手、吹气和靠近高亮（见下面"工具箱"）。
 
 ## 节日场景的约定
 
@@ -113,7 +115,32 @@ namespace FestivalSIM.Halloween
 }
 ```
 
-手的数据也可以直接用 XR Hands 自己的接口；XRI 的可交互组件也能直接用。用不用框架的工具箱都行。
+手的数据也可以直接用 XR Hands 自己的接口；XRI 的可交互组件也能直接用。用不用框架的工具箱都行，见下一节。
+
+## 工具箱（可用可不用）
+
+在 `Scripts/Interaction/Toolkit/`，命名空间 `FestivalSIM.Interaction.Toolkit`。要用哪个，就把组件挂到自己节日场景的物体上；不用就不挂，自己从 `FestivalRuntime` 读数据判断也行。这些组件会自己找到主场景的手和麦克风，不用接引用。每个判断都有 C# 事件，也有 Inspector 里的 `UnityEvent`。
+
+| 组件 | 做什么 | 怎么用 |
+|---|---|---|
+| `HandColliders` | 两只手各六个触发碰撞体（五个指尖、手掌），跟着手走 | 节日里放一个（主场景没放）。你的物体要有碰撞体，在 `OnTriggerEnter(Collider other)` 里用 `other.TryGetComponent(out HandContact contact)` 认出是手，`contact.Hand`、`contact.Part` 是哪只手的哪个部位 |
+| `PinchDetector` | 一只手的捏合（拇指尖碰食指尖） | 设 `Hand`；`IsPinching`、`PinchPosition`，事件 `PinchStarted`、`PinchEnded` |
+| `WaveDetector` | 挥手：手张开、举高、左右快速挥三下 | 事件 `Waved(哪只手, 手掌位置)` |
+| `BlowDetector` | 吹气：麦克风电平够大、持续够久 | 可以设一个 `Target`，只有对着它吹（在头正前方 1 米内）才算；`IsBlowing`，事件 `BlowStarted`、`BlowEnded` |
+| `ProximityHighlight` | 手靠近时物体变色 | 挂到物体上；它改的是材质的 `_BaseColor`，物体自己也用 `MaterialPropertyBlock` 改颜色时会互相覆盖 |
+| `InteractionHint` | 世界空间的提示文字，始终转向人 | 挂在世界空间画布上，接一个 `Text`；`Show("文字")`、`Hide()` |
+
+几件要知道的事：
+
+- **捏住拿起东西**：主场景已经把两只手的捏合接进了 XRI 的抓取。物体挂 XRI 的 `XRGrabInteractable`（会自动加 `Rigidbody`），手靠近后捏合就能拿起，松开放下，不用写代码。
+
+- **挥手会切走当前节日**：主场景的挥手接在切换上。你的节日想自己用挥手做别的事时，先把 `AllowLeave` 设成 false，不然一挥就切走了。
+
+- **手的碰撞体在 Ignore Raycast 层**，你自己的射线打不到它们；它们是触发器，不会推开东西。
+
+- **阈值**（多近算捏住、挥多快算挥手、多大声算吹气）在各组件的 Inspector 里能调，现在是估计值。
+
+检查场景 `Scenes/Dev/InteractionCheck.unity` 用到了上面每一样，代码在 `Scripts/InteractionCheck/`（`TouchColorCheck` 是"认出手碰到了自己"的写法），可以照着看。
 
 ## 进入和离开的先后
 
@@ -153,7 +180,7 @@ namespace FestivalSIM.Halloween
 
 ## 自己跑结构检查
 
-菜单 **Window → General → Test Runner**，选 **EditMode**，展开找到 `FestivalScenesTests`，点 **Run Selected**。它会检查：顺序资产里的路径都在、名字不重复、和 `Scenes/Festivals/` 里的场景一一对应；每个节日场景只有一个挂 `FestivalScene` 的根物体，没有主场景才有的东西。改了节日场景、改名或挪动以后跑一次。
+菜单 **Window → General → Test Runner**，选 **EditMode**，展开找到 `FestivalScenesTests`，点 **Run Selected**。它会检查：顺序资产里的路径都在、名字不重复、和 `Scenes/Festivals/` 里的场景一一对应；每个节日场景（和工具箱检查场景）只有一个挂 `FestivalScene` 的根物体，没有主场景才有的东西。改了节日场景、改名或挪动以后跑一次。
 
 ## 不要做的事
 
