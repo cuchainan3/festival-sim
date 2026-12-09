@@ -1,0 +1,101 @@
+using System.Collections.Generic;
+using System.Linq;
+using FestivalSIM.Flow;
+using FestivalSIM.Flow.EditorTools;
+using FestivalSIM.Interaction;
+using NUnit.Framework;
+using Unity.XR.CoreUtils;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
+using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Inputs;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion;
+
+namespace FestivalSIM.Tests.EditMode
+{
+    /// <summary>
+    /// 主场景的结构：只在主场景里有一份的东西各一份，全程空手（没有手柄和手与手柄的切换），不能移动，不放灯
+    /// 场景由 MainSceneBuilder 生成；这里叠加打开它检查，检查完关掉，不改当前打开的场景
+    /// </summary>
+    public class MainSceneTests
+    {
+        Scene _scene;
+
+        [OneTimeSetUp]
+        public void OpenScene()
+        {
+            Assert.That(AssetDatabase.LoadAssetAtPath<SceneAsset>(MainSceneBuilder.ScenePath), Is.Not.Null,
+                "找不到 " + MainSceneBuilder.ScenePath + "，先运行 MainSceneBuilder.BuildBatch");
+            _scene = EditorSceneManager.OpenScene(MainSceneBuilder.ScenePath, OpenSceneMode.Additive);
+        }
+
+        [OneTimeTearDown]
+        public void CloseScene()
+        {
+            if (_scene.IsValid())
+            {
+                EditorSceneManager.CloseScene(_scene, true);
+            }
+        }
+
+        List<T> Find<T>() where T : Component
+        {
+            return _scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<T>(true)).ToList();
+        }
+
+        [Test]
+        public void SharedObjects_AppearOnce()
+        {
+            Assert.That(Find<Camera>(), Has.Count.EqualTo(1), "相机");
+            Assert.That(Find<AudioListener>(), Has.Count.EqualTo(1), "AudioListener");
+            Assert.That(Find<EventSystem>(), Has.Count.EqualTo(1), "EventSystem");
+            Assert.That(Find<XRInteractionManager>(), Has.Count.EqualTo(1), "XRInteractionManager");
+            Assert.That(Find<XROrigin>(), Has.Count.EqualTo(1), "XROrigin");
+            Assert.That(Find<FestivalSystem>(), Has.Count.EqualTo(1), "FestivalSystem");
+        }
+
+        [Test]
+        public void HandsOnly_NoControllersOrModalitySwitch()
+        {
+            Assert.That(Find<XRInputModalityManager>(), Is.Empty, "手与手柄的切换组件会在找到手柄时把手关掉");
+            List<string> controllerNames = Find<Transform>()
+                .Where(t => t.name.IndexOf("Controller", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                .Select(t => t.name).ToList();
+            Assert.That(controllerNames, Is.Empty, "名字带 Controller 的物体：" + string.Join("、", controllerNames));
+        }
+
+        [Test]
+        public void Locomotion_IsDisabled()
+        {
+            Assert.That(Find<LocomotionProvider>().Where(provider => provider.enabled), Is.Empty);
+        }
+
+        [Test]
+        public void NoLights()
+        {
+            Assert.That(Find<Light>(), Is.Empty, "光照由当前节日的场景管");
+        }
+
+        [Test]
+        public void FestivalSystem_ReferencesAreWired()
+        {
+            FestivalSystem system = Find<FestivalSystem>().Single();
+            Assert.That(system.Hands, Is.Not.Null);
+            Assert.That(system.Microphone, Is.Not.Null);
+            Assert.That(system.Origin, Is.Not.Null);
+            Assert.That(system.Hands.Origin, Is.SameAs(system.Origin));
+        }
+
+        [Test]
+        public void SimulatorFallback_IsEditorOnly()
+        {
+            SimulatorFallback fallback = Find<SimulatorFallback>().Single();
+            Assert.That(fallback.gameObject.CompareTag("EditorOnly"), Is.True, "打包时要去掉模拟器");
+            SerializedObject serialized = new SerializedObject(fallback);
+            Assert.That(serialized.FindProperty("_simulatorPrefab").objectReferenceValue, Is.Not.Null);
+        }
+    }
+}

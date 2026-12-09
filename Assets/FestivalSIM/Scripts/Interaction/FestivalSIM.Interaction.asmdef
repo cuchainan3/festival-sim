@@ -1,0 +1,20 @@
+{
+    "name": "FestivalSIM.Interaction",
+    "rootNamespace": "FestivalSIM.Interaction",
+    "references": [
+        "FestivalSIM.Interaction.Core",
+        "Unity.XR.Hands",
+        "Unity.XR.CoreUtils",
+        "Unity.XR.Interaction.Toolkit",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

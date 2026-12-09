@@ -1,0 +1,24 @@
+{
+    "name": "FestivalSIM.Flow.EditorTools",
+    "rootNamespace": "FestivalSIM.Flow.EditorTools",
+    "references": [
+        "FestivalSIM.Flow",
+        "FestivalSIM.Interaction",
+        "FestivalSIM.Interaction.EditorTools",
+        "Unity.XR.Hands",
+        "Unity.XR.CoreUtils",
+        "Unity.XR.Interaction.Toolkit",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

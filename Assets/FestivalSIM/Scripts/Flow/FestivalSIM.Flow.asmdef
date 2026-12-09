@@ -1,0 +1,19 @@
+{
+    "name": "FestivalSIM.Flow",
+    "rootNamespace": "FestivalSIM.Flow",
+    "references": [
+        "FestivalSIM.Interaction",
+        "Unity.XR.Hands",
+        "Unity.XR.CoreUtils",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

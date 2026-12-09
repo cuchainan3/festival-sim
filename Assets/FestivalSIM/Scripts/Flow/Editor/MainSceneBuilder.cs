@@ -1,0 +1,180 @@
+using System;
+using FestivalSIM.Interaction;
+using FestivalSIM.Interaction.EditorTools;
+using Unity.XR.CoreUtils;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
+using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Inputs;
+using UnityEngine.XR.Interaction.Toolkit.UI;
+
+namespace FestivalSIM.Flow.EditorTools
+{
+    /// <summary>
+    /// 生成主场景 Scenes/Main.unity：带手的 XR Origin（手常开、没有手柄、不能移动）、FestivalSystem 和数据入口、
+    /// EventSystem、XR Interaction Manager，Editor 里没接头显时用的模拟器；不放灯，光照由当前节日的场景管
+    /// 场景由这里生成，出错时改这里重新生成，不在 Editor 里手改
+    /// </summary>
+    public static class MainSceneBuilder
+    {
+        public const string ScenePath = "Assets/FestivalSIM/Scenes/Main.unity";
+
+        // XRI 3.1.2 手部交互示例的 XR Origin Hands (XR Rig)，模拟器示例的 XR Interaction Simulator
+        public const string XrOriginHandsPrefabGuid = "58d0a4ac86f2348deb02f3880c71378e";
+        public const string SimulatorPrefabGuid = "d6878e1999eb4b44a9f5a263af86c185";
+
+        const string EditorOnlyTag = "EditorOnly";
+
+        [MenuItem("FestivalSIM/生成主场景")]
+        public static void Build()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            {
+                return;
+            }
+
+            BuildScene();
+        }
+
+        /// <summary>
+        /// 批处理入口：-executeMethod FestivalSIM.Flow.EditorTools.MainSceneBuilder.BuildBatch，退出码 0 成功、1 失败
+        /// </summary>
+        public static void BuildBatch()
+        {
+            int exitCode = 1;
+            try
+            {
+                BuildScene();
+                exitCode = 0;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+            }
+            finally
+            {
+                EditorApplication.Exit(exitCode);
+            }
+        }
+
+        static void BuildScene()
+        {
+            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            XROrigin origin = XrRigBuilder.Create(XrOriginHandsPrefabGuid, scene);
+            KeepHandsOnly(origin);
+
+            new GameObject("XR Interaction Manager").AddComponent<XRInteractionManager>();
+            GameObject eventSystem = new GameObject("EventSystem");
+            eventSystem.AddComponent<EventSystem>();
+            eventSystem.AddComponent<XRUIInputModule>();
+
+            CreateFestivalSystem(origin);
+
+            EnsureFolder("Assets/FestivalSIM/Scenes");
+            if (!EditorSceneManager.SaveScene(scene, ScenePath))
+            {
+                throw new InvalidOperationException("保存场景失败：" + ScenePath);
+            }
+
+            Debug.Log("[MainSceneBuilder] 已生成 " + ScenePath);
+        }
+
+        // 全程空手：XRInputModalityManager 找到手柄就把手关掉，所以连同两个手柄物体一起去掉，手的物体常开
+        static void KeepHandsOnly(XROrigin origin)
+        {
+            XRInputModalityManager modality = origin.GetComponentInChildren<XRInputModalityManager>(true);
+            if (modality == null)
+            {
+                throw new InvalidOperationException("XR Origin 上没有 XRInputModalityManager，示例的结构变了");
+            }
+
+            GameObject[] hands = { modality.leftHand, modality.rightHand };
+            GameObject[] controllers = { modality.leftController, modality.rightController };
+            if (hands[0] == null || hands[1] == null)
+            {
+                throw new InvalidOperationException("XRInputModalityManager 没有接两只手，示例的结构变了");
+            }
+
+            // 预制体实例里不能删物体，先把 XR Origin 这一层解开；手柄若在更深的嵌套预制体里，逐层解开
+            PrefabUtility.UnpackPrefabInstance(origin.gameObject, PrefabUnpackMode.OutermostRoot, InteractionMode.AutomatedAction);
+            UnityEngine.Object.DestroyImmediate(modality);
+            foreach (GameObject controller in controllers)
+            {
+                if (controller != null)
+                {
+                    RemoveGameObject(controller);
+                }
+            }
+
+            foreach (GameObject hand in hands)
+            {
+                hand.SetActive(true);
+            }
+        }
+
+        static void RemoveGameObject(GameObject target)
+        {
+            while (PrefabUtility.IsPartOfPrefabInstance(target) && !PrefabUtility.IsOutermostPrefabInstanceRoot(target))
+            {
+                GameObject root = PrefabUtility.GetOutermostPrefabInstanceRoot(target);
+                PrefabUtility.UnpackPrefabInstance(root, PrefabUnpackMode.OutermostRoot, InteractionMode.AutomatedAction);
+            }
+
+            UnityEngine.Object.DestroyImmediate(target);
+        }
+
+        static void CreateFestivalSystem(XROrigin origin)
+        {
+            GameObject systemObject = new GameObject("Festival System");
+            HandTracking hands = systemObject.AddComponent<HandTracking>();
+            MicrophoneInput microphone = systemObject.AddComponent<MicrophoneInput>();
+            FestivalSystem system = systemObject.AddComponent<FestivalSystem>();
+            systemObject.AddComponent<FrameworkDebugView>();
+            SetReference(hands, "_origin", origin);
+            SetReference(system, "_hands", hands);
+            SetReference(system, "_microphone", microphone);
+            SetReference(system, "_origin", origin);
+
+            // 标了 EditorOnly 的物体打包时被去掉，对模拟器预制体的引用也就不进包
+            GameObject simulatorObject = new GameObject("Simulator Fallback (Editor only)");
+            simulatorObject.tag = EditorOnlyTag;
+            simulatorObject.transform.SetParent(systemObject.transform, false);
+            SimulatorFallback fallback = simulatorObject.AddComponent<SimulatorFallback>();
+            GameObject simulatorPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(SimulatorPrefabGuid));
+            if (simulatorPrefab == null)
+            {
+                throw new InvalidOperationException("找不到模拟器预制体，GUID " + SimulatorPrefabGuid);
+            }
+
+            SetReference(fallback, "_simulatorPrefab", simulatorPrefab);
+            SetReference(fallback, "_microphone", microphone);
+        }
+
+        static void SetReference(UnityEngine.Object owner, string field, UnityEngine.Object value)
+        {
+            SerializedObject serialized = new SerializedObject(owner);
+            SerializedProperty property = serialized.FindProperty(field);
+            if (property == null)
+            {
+                throw new InvalidOperationException(owner.GetType().Name + " 没有序列化字段 " + field);
+            }
+
+            property.objectReferenceValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        static void EnsureFolder(string folder)
+        {
+            if (AssetDatabase.IsValidFolder(folder))
+            {
+                return;
+            }
+
+            int slash = folder.LastIndexOf('/');
+            AssetDatabase.CreateFolder(folder.Substring(0, slash), folder.Substring(slash + 1));
+        }
+    }
+}

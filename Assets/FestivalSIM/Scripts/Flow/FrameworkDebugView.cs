@@ -1,0 +1,67 @@
+using System;
+using FestivalSIM.Interaction;
+using UnityEngine;
+using UnityEngine.XR.Hands;
+
+namespace FestivalSIM.Flow
+{
+    /// <summary>
+    /// 桌面调试显示：只画在电脑窗口上（IMGUI），头显里看不到；显示手在不在追踪、麦克风和电平
+    /// Editor 和开发包里默认显示，正式包用命令行 -debugView 打开
+    /// </summary>
+    public sealed class FrameworkDebugView : MonoBehaviour
+    {
+        public const string DebugViewArgument = "-debugView";
+
+        const float Width = 360f;
+
+        bool _visible;
+        GUIStyle _style;
+
+        void Awake()
+        {
+            _visible = Application.isEditor || Debug.isDebugBuild
+                || Array.IndexOf(Environment.GetCommandLineArgs(), DebugViewArgument) >= 0;
+        }
+
+        void OnGUI()
+        {
+            if (!_visible)
+            {
+                return;
+            }
+
+            if (_style == null)
+            {
+                _style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 14, wordWrap = true };
+            }
+
+            GUILayout.BeginArea(new Rect(10f, 10f, Width, Screen.height - 20f));
+            GUILayout.Box(Describe(), _style);
+            GUILayout.EndArea();
+        }
+
+        static string Describe()
+        {
+            if (!FestivalRuntime.IsReady)
+            {
+                return "主场景还没就绪";
+            }
+
+            HandTracking hands = FestivalRuntime.Hands;
+            MicrophoneInput microphone = FestivalRuntime.Microphone;
+            string handText = hands == null || !hands.IsRunning
+                ? "没有手部子系统"
+                : "左手 " + Mark(hands.IsTracked(Handedness.Left)) + "  右手 " + Mark(hands.IsTracked(Handedness.Right));
+            string micText = microphone == null
+                ? "没有麦克风组件"
+                : microphone.Status + "\n电平 " + microphone.Level.ToString("0.000");
+            return "手：" + handText + "\n麦克风：" + micText;
+        }
+
+        static string Mark(bool tracked)
+        {
+            return tracked ? "在" : "不在";
+        }
+    }
+}

@@ -1,0 +1,19 @@
+{
+    "name": "FestivalSIM.Interaction.EditorTools",
+    "rootNamespace": "FestivalSIM.Interaction.EditorTools",
+    "references": [
+        "Unity.XR.CoreUtils",
+        "Unity.XR.Interaction.Toolkit"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
