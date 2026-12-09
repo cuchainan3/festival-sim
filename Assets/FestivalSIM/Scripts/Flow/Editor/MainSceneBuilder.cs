@@ -23,8 +23,8 @@ namespace FestivalSIM.Flow.EditorTools
         public const string ScenePath = "Assets/FestivalSIM/Scenes/Main.unity";
 
         // XRI 3.1.2 手部交互示例的 XR Origin Hands (XR Rig)，模拟器示例的 XR Interaction Simulator
-        public const string XrOriginHandsPrefabGuid = "58d0a4ac86f2348deb02f3880c71378e";
-        public const string SimulatorPrefabGuid = "d6878e1999eb4b44a9f5a263af86c185";
+        public const string XrOriginHandsPrefabGuid = "d6878e1999eb4b44a9f5a263af86c185";
+        public const string SimulatorPrefabGuid = "58d0a4ac86f2348deb02f3880c71378e";
 
         const string EditorOnlyTag = "EditorOnly";
 
