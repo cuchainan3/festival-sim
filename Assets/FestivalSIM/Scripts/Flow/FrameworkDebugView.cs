@@ -6,7 +6,7 @@ using UnityEngine.XR.Hands;
 namespace FestivalSIM.Flow
 {
     /// <summary>
-    /// 桌面调试显示：只画在电脑窗口上（IMGUI），头显里看不到；显示手在不在追踪、麦克风和电平
+    /// 桌面调试显示：只画在电脑窗口上（IMGUI），头显里看不到；显示当前节日、最近一次拒绝或失败、手在不在追踪、麦克风和电平
     /// Editor 和开发包里默认显示，正式包用命令行 -debugView 打开
     /// </summary>
     public sealed class FrameworkDebugView : MonoBehaviour
@@ -50,13 +50,41 @@ namespace FestivalSIM.Flow
 
             HandTracking hands = FestivalRuntime.Hands;
             MicrophoneInput microphone = FestivalRuntime.Microphone;
+            string flowText = DescribeFlow(FestivalRuntime.Flow);
             string handText = hands == null || !hands.IsRunning
                 ? "没有手部子系统"
                 : "左手 " + Mark(hands.IsTracked(Handedness.Left)) + "  右手 " + Mark(hands.IsTracked(Handedness.Right));
             string micText = microphone == null
                 ? "没有麦克风组件"
                 : microphone.Status + "\n电平 " + microphone.Level.ToString("0.000");
-            return "手：" + handText + "\n麦克风：" + micText;
+            return flowText + "\n手：" + handText + "\n麦克风：" + micText;
+        }
+
+        static string DescribeFlow(FestivalFlow flow)
+        {
+            if (flow == null)
+            {
+                return "没有节日切换组件";
+            }
+
+            string current = flow.Current != null ? flow.Current.FestivalName : "（无）";
+            string text = "当前节日 " + current;
+            if (flow.IsSwitching)
+            {
+                text += "（切换中）";
+            }
+            else if (flow.Current != null && !flow.Current.AllowLeave)
+            {
+                text += "（暂时不让切走）";
+            }
+
+            text += "\nPageDown 切到下一个";
+            if (!string.IsNullOrEmpty(flow.LastProblem))
+            {
+                text += "\n最近：" + flow.LastProblem;
+            }
+
+            return text;
         }
 
         static string Mark(bool tracked)

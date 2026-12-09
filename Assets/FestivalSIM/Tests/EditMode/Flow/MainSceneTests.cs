@@ -97,5 +97,18 @@ namespace FestivalSIM.Tests.EditMode
             SerializedObject serialized = new SerializedObject(fallback);
             Assert.That(serialized.FindProperty("_simulatorPrefab").objectReferenceValue, Is.Not.Null);
         }
+
+        [Test]
+        public void Switching_IsWiredToSequenceAndHead()
+        {
+            FestivalSystem system = Find<FestivalSystem>().Single();
+            FestivalFlow flow = Find<FestivalFlow>().Single();
+            Assert.That(system.Flow, Is.SameAs(flow));
+            Assert.That(flow.Sequence, Is.SameAs(AssetDatabase.LoadAssetAtPath<FestivalSequence>(FestivalSceneCreator.SequencePath)));
+
+            SerializedObject trigger = new SerializedObject(Find<SwitchTrigger>().Single());
+            Assert.That(trigger.FindProperty("_flow").objectReferenceValue, Is.SameAs(flow));
+            Assert.That(trigger.FindProperty("_head").objectReferenceValue, Is.SameAs(system.Origin.Camera.transform));
+        }
     }
 }

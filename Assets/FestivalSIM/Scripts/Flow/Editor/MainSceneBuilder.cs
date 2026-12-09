@@ -14,7 +14,7 @@ using UnityEngine.XR.Interaction.Toolkit.UI;
 namespace FestivalSIM.Flow.EditorTools
 {
     /// <summary>
-    /// 生成主场景 Scenes/Main.unity：带手的 XR Origin（手常开、没有手柄、不能移动）、FestivalSystem 和数据入口、
+    /// 生成主场景 Scenes/Main.unity：带手的 XR Origin（手常开、没有手柄、不能移动）、FestivalSystem、节日切换和数据入口、
     /// EventSystem、XR Interaction Manager，Editor 里没接头显时用的模拟器；不放灯，光照由当前节日的场景管
     /// 场景由这里生成，出错时改这里重新生成，不在 Editor 里手改
     /// </summary>
@@ -126,11 +126,17 @@ namespace FestivalSIM.Flow.EditorTools
         static void CreateFestivalSystem(XROrigin origin)
         {
             GameObject systemObject = new GameObject("Festival System");
+            FestivalFlow flow = systemObject.AddComponent<FestivalFlow>();
+            SwitchTrigger trigger = systemObject.AddComponent<SwitchTrigger>();
             HandTracking hands = systemObject.AddComponent<HandTracking>();
             MicrophoneInput microphone = systemObject.AddComponent<MicrophoneInput>();
             FestivalSystem system = systemObject.AddComponent<FestivalSystem>();
             systemObject.AddComponent<FrameworkDebugView>();
+            SceneBuildUtility.SetReference(flow, "_sequence", FestivalSceneCreator.LoadOrCreateSequence());
+            SceneBuildUtility.SetReference(trigger, "_flow", flow);
+            SceneBuildUtility.SetReference(trigger, "_head", origin.Camera.transform);
             SceneBuildUtility.SetReference(hands, "_origin", origin);
+            SceneBuildUtility.SetReference(system, "_flow", flow);
             SceneBuildUtility.SetReference(system, "_hands", hands);
             SceneBuildUtility.SetReference(system, "_microphone", microphone);
             SceneBuildUtility.SetReference(system, "_origin", origin);

@@ -5,11 +5,14 @@ using UnityEngine;
 namespace FestivalSIM.Flow
 {
     /// <summary>
-    /// 主场景的入口组件：在 Inspector 里引用手、麦克风和 XR Origin，Awake 时设好 FestivalRuntime，销毁时清掉
+    /// 主场景的入口组件：在 Inspector 里引用切换、手、麦克风和 XR Origin，Awake 时设好 FestivalRuntime，销毁时清掉
     /// 全工程只有主场景里有一个，由 MainSceneBuilder 生成
     /// </summary>
     public sealed class FestivalSystem : MonoBehaviour
     {
+        [SerializeField]
+        FestivalFlow _flow;
+
         [SerializeField]
         HandTracking _hands;
 
@@ -18,6 +21,8 @@ namespace FestivalSIM.Flow
 
         [SerializeField]
         XROrigin _origin;
+
+        public FestivalFlow Flow => _flow;
 
         public HandTracking Hands => _hands;
 

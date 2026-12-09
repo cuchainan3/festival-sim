@@ -11,6 +11,7 @@
         "Unity.XR.Hands",
         "FestivalSIM.Interaction.Core",
         "FestivalSIM.Interaction",
+        "FestivalSIM.Flow.Core",
         "FestivalSIM.Flow",
         "FestivalSIM.Flow.EditorTools",
         "Unity.XR.CoreUtils",

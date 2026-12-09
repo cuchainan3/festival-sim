@@ -5,7 +5,7 @@ using UnityEngine;
 namespace FestivalSIM.Flow
 {
     /// <summary>
-    /// 节日脚本拿框架的东西的唯一入口：手、麦克风、头、XR Origin
+    /// 节日脚本拿框架的东西的唯一入口：节日切换、手、麦克风、头、XR Origin
     /// 由主场景的 FestivalSystem 在 Awake 时设好、销毁时清掉；主场景总是先于节日场景加载，所以节日脚本在 Awake 里就能用
     /// 没就绪时各属性返回 null（退出时各场景销毁的先后不定，节日在 OnDisable 里取消订阅不能因此报错）
     /// </summary>
@@ -19,6 +19,8 @@ namespace FestivalSIM.Flow
         /// 主场景已经设好入口
         /// </summary>
         public static bool IsReady => s_system != null;
+
+        public static FestivalFlow Flow => Current != null ? Current.Flow : null;
 
         public static HandTracking Hands => Current != null ? Current.Hands : null;
 
