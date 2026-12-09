@@ -7,6 +7,9 @@
         给了 --load 时再查 load_measure.json：按当前窗口推算的载入内存不超过预算
     python check_b311.py probe --probe-dir <试跑目录> --scale 2 --output <结果 json>
         COLMAP 试跑的模型概况；变换后的相机中心是不是正好乘了比例；去畸变的目录结构和 JPEG 质量
+    python check_b311.py sfm --config b311.json --frames-dir <帧目录> --colmap-dir <建模目录>
+        在建模目录的 text 子目录里挑注册最多的模型；注册比例、各段都在这个模型里、平均重投影误差；
+        结果写 <建模目录>\\sfm_check.json，chosen 是挑中的模型子目录
 通过时最后一行打印 CHECK_B311_OK；失败以非零退出码结束。
 """
 
@@ -165,6 +168,64 @@ def check_probe(args):
         raise RuntimeError('变换文件的格式和预想的不一样：相机中心没有正好乘上比例')
 
 
+def load_rows(frames_dir):
+    with open(os.path.join(frames_dir, 'frames.csv'), encoding='utf-8') as stream:
+        return list(csv.DictReader(stream))
+
+
+def check_sfm(args):
+    with open(args.config, encoding='utf-8') as stream:
+        config = json.load(stream)
+    limits = config['sfm_checks']
+    rows = load_rows(args.frames_dir)
+    segment_of = {row['file']: row['segment'] for row in rows}
+    text_root = os.path.join(args.colmap_dir, 'text')
+    models = {}
+    for name in sorted(os.listdir(text_root)):
+        _, images, points = colmap_model.read_model(os.path.join(text_root, name))
+        models[name] = (images, points)
+        print(f'模型 {name}：注册 {len(images)} 张，三维点 {len(points)} 个')
+    if not models:
+        raise RuntimeError('没有建出模型')
+    chosen = max(models, key=lambda name: len(models[name][0]))
+    summary = colmap_model.summarize(os.path.join(text_root, chosen))
+    images = models[chosen][0]
+    total = defaultdict(int)
+    for row in rows:
+        total[row['segment']] += 1
+    registered = defaultdict(int)
+    for image in images.values():
+        registered[segment_of[image.name]] += 1
+    anchors_in = sum(1 for image in images.values()
+                     if any(row['file'] == image.name and row['kind'] != 'window' for row in rows))
+    ratio = len(images) / len(rows)
+    camera = next(iter(summary['cameras'].values()))
+    fx, fy = camera['params'][0], camera['params'][1]
+    per_segment = {segment: {'registered': registered.get(segment, 0), 'frames': total[segment]} for segment in sorted(total)}
+    for segment, counts in per_segment.items():
+        print(f'{segment}：{counts["registered"]}/{counts["frames"]}')
+    problems = []
+    if ratio < limits['min_registered_ratio']:
+        problems.append(f'注册比例 {ratio:.3f} 低于 {limits["min_registered_ratio"]}')
+    missing = [segment for segment, counts in per_segment.items() if counts['registered'] == 0]
+    if missing:
+        problems.append('这些段不在挑中的模型里：' + '、'.join(missing))
+    if summary['mean_reprojection_error'] is None or summary['mean_reprojection_error'] > limits['max_mean_reprojection_error']:
+        problems.append(f'平均重投影误差 {summary["mean_reprojection_error"]} 超过 {limits["max_mean_reprojection_error"]} 像素')
+    text = (f'模型 {chosen}：注册 {len(images)}/{len(rows)}（{ratio:.1%}），锚帧 {anchors_in}/48，'
+            f'三维点 {summary["points3d"]}，平均重投影误差 {summary["mean_reprojection_error"]} 像素，fx/fy {fx / fy:.4f}')
+    print(text)
+    result = {'chosen': chosen, 'models': {name: len(value[0]) for name, value in models.items()}, 'registered': len(images),
+              'frames': len(rows), 'ratio': round(ratio, 4), 'anchors_registered': anchors_in, 'model': summary,
+              'fx_over_fy': round(fx / fy, 4), 'per_segment': per_segment, 'summary': text, 'problems': problems}
+    with open(os.path.join(args.colmap_dir, 'sfm_check.json'), 'w', encoding='utf-8') as stream:
+        json.dump(result, stream, ensure_ascii=False, indent=1)
+    if problems:
+        for problem in problems:
+            print('问题：' + problem)
+        raise RuntimeError(f'{len(problems)} 个问题')
+
+
 def main():
     parser = argparse.ArgumentParser(description='检查 B311 流程的产物')
     sub = parser.add_subparsers(dest='command', required=True)
@@ -176,11 +237,17 @@ def main():
     probe.add_argument('--probe-dir', required=True)
     probe.add_argument('--scale', type=float, required=True)
     probe.add_argument('--output', required=True)
+    sfm = sub.add_parser('sfm')
+    sfm.add_argument('--config', required=True)
+    sfm.add_argument('--frames-dir', required=True)
+    sfm.add_argument('--colmap-dir', required=True)
     args = parser.parse_args()
     if args.command == 'frames':
         check_frames(args)
-    else:
+    elif args.command == 'probe':
         check_probe(args)
+    else:
+        check_sfm(args)
     print('CHECK_B311_OK')
     return 0
 

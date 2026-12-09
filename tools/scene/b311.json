@@ -7,12 +7,24 @@
   "window_seconds": 1.0,
   "vr_station": {
     "segments": ["0635", "0636", "0637"],
-    "window_seconds": 0.5
+    "window_seconds": 0.5,
+    "camera_radius_m": 0.7
   },
   "sharpness_width": 960,
   "jpeg_quality": 95,
   "load_sample_frames": 40,
   "load_budget_gb": 100,
+  "colmap": {
+    "camera_model": "OPENCV",
+    "initial_focal": 2380,
+    "sequential_overlap": 15,
+    "vocab_tree_images": 40,
+    "undistort_jpeg_quality": 95
+  },
+  "sfm_checks": {
+    "min_registered_ratio": 0.95,
+    "max_mean_reprojection_error": 1.0
+  },
   "probe": {
     "segment": "0621",
     "frames": 30
