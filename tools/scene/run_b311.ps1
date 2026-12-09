@@ -1,10 +1,12 @@
 ﻿# 跑 B311 重建流程的一步；每步按退出码、预期产物和结束标记判断成败
-# 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm> [-Workers N] [-Mapper global|incremental] [-Force]
+# 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm|align|candidates> [-Workers N] [-Mapper global|incremental] [-Force]
 # frames：从原片抽帧到 data\b311\frames，检查，按 3DGS 的载入方式量内存；前后核对原片没被改动
 # sfm：COLMAP 提特征、配对（同段相邻、画面相似、锚帧两两）、建模到 data\b311\colmap，检查注册情况；前后核对帧没被改动
+# align：算到世界坐标的变换，套到模型上，去畸变到 data\b311\dataset，另存缩小一半的 images_2，检查对齐和 3DGS 读得进
+# candidates：参考视角候选的打分和缩略图，到 data\refs\b311\candidates
 # -Force：输出已存在时删掉重跑；-Mapper：建模用全局（默认）还是增量
 param(
-    [Parameter(Mandatory)][ValidateSet('frames', 'sfm')][string]$Step,
+    [Parameter(Mandatory)][ValidateSet('frames', 'sfm', 'align', 'candidates')][string]$Step,
     [int]$Workers = 6,
     [ValidateSet('global', 'incremental')][string]$Mapper = 'global',
     [switch]$Force
@@ -22,6 +24,9 @@ $B311Root = Join-Path $SceneDataRoot 'data\b311'
 $FramesDir = Join-Path $B311Root 'frames'
 $GsDir = Join-Path $SceneWorkDir 'gaussian-splatting'
 $ColmapDir = Join-Path $B311Root 'colmap'
+$DatasetDir = Join-Path $B311Root 'dataset'
+$AlignmentDir = Join-Path $DatasetDir 'alignment'
+$RefRoot = Join-Path $SceneDataRoot 'data\refs'
 
 $env:PYTHONUNBUFFERED = '1'
 
@@ -155,9 +160,83 @@ function Invoke-Sfm {
     }
 }
 
+function Get-SfmCheck {
+    $path = Join-Path $ColmapDir 'sfm_check.json'
+    Assert-Exists -Paths @($path) -Hint '；先跑 -Step sfm'
+    return Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+}
+
+function Invoke-Align {
+    $sfm = Get-SfmCheck
+    $before = Get-DirSnapshot -Path $FramesDir
+    $dir = New-StepOutput -Path $DatasetDir -Root $B311Root -Force:$Force
+    New-Item -ItemType Directory -Path $AlignmentDir | Out-Null
+    $model = Join-Path $ColmapDir ('sparse\' + $sfm.chosen)
+    $aligned = Join-Path $AlignmentDir 'model'
+
+    Invoke-SceneStep -Script $ScriptName -Step 'align-compute' -Action {
+        Invoke-Native -FilePath $ScenePython -LogPath (Join-Path $SceneLogsDir 'run_b311-align.log') -ArgumentList @(
+            (Join-Path $PSScriptRoot 'align_world.py'), 'align', '--config', $Config, '--frames-dir', $FramesDir,
+            '--model', (Join-Path $ColmapDir ('text\' + $sfm.chosen)), '--out-dir', $AlignmentDir)
+        (Get-Content -LiteralPath (Join-Path $AlignmentDir 'alignment.json') -Raw -Encoding UTF8 | ConvertFrom-Json).scale
+    }
+    Invoke-SceneStep -Script $ScriptName -Step 'align-transform' -Action {
+        New-Item -ItemType Directory -Path $aligned | Out-Null
+        Invoke-Colmap -Name 'align-transform' -ArgumentList @(
+            'model_transformer', '--input_path', $model, '--output_path', $aligned,
+            '--transform_path', (Join-Path $AlignmentDir 'sim3.txt'))
+        $text = Join-Path $AlignmentDir 'model_text'
+        New-Item -ItemType Directory -Path $text | Out-Null
+        Invoke-Native -FilePath $SceneColmapExe -ArgumentList @(
+            'model_converter', '--input_path', $aligned, '--output_path', $text, '--output_type', 'TXT')
+    }
+    Invoke-SceneStep -Script $ScriptName -Step 'align-undistort' -Action {
+        # 去畸变把模型直接写在 sparse\（4.x 另有 frames.bin、rigs.bin），3DGS 只认 sparse\0；稠密重建用的 stereo\ 和脚本不要
+        Invoke-Colmap -Name 'align-undistort' -ArgumentList @(
+            'image_undistorter', '--image_path', $FramesDir, '--input_path', $aligned, '--output_path', $dir,
+            '--output_type', 'COLMAP', '--jpeg_quality', "$($B311.colmap.undistort_jpeg_quality)")
+        $sparse = Join-Path $dir 'sparse'
+        $zero = Join-Path $sparse '0'
+        New-Item -ItemType Directory -Path $zero | Out-Null
+        Get-ChildItem -LiteralPath $sparse -File | Move-Item -Destination $zero
+        Remove-Item -LiteralPath (Join-Path $dir 'stereo') -Recurse -Force
+        Get-ChildItem -LiteralPath $dir -Filter 'run-colmap-*.sh' | Remove-Item -Force
+        (@(Get-ChildItem -LiteralPath $zero -File) | ForEach-Object { $_.Name }) -join ','
+    }
+    Invoke-SceneStep -Script $ScriptName -Step 'align-half' -Action {
+        Invoke-Native -FilePath $ScenePython -ArgumentList @(
+            (Join-Path $PSScriptRoot 'extract_frames.py'), 'half', '--src', (Join-Path $dir 'images'),
+            '--dst', (Join-Path $dir 'images_2'), '--quality', "$($B311.colmap.undistort_jpeg_quality)")
+    }
+    Invoke-SceneStep -Script $ScriptName -Step 'align-check' -Action {
+        Invoke-Native -FilePath $ScenePython -ArgumentList @(
+            (Join-Path $PSScriptRoot 'check_b311.py'), 'align', '--config', $Config, '--frames-dir', $FramesDir,
+            '--alignment-dir', $AlignmentDir)
+        Invoke-Python -WorkDir $GsDir -ArgumentList @(
+            (Join-Path $PSScriptRoot 'check_b311.py'), 'dataset', '--dataset', $dir, '--gs-dir', $GsDir, '--expected', "$($sfm.registered)")
+        if ((Get-DirSnapshot -Path $FramesDir) -ne $before) {
+            throw '帧目录在对齐前后不一样'
+        }
+        (Get-Content -LiteralPath (Join-Path $AlignmentDir 'align_check.json') -Raw -Encoding UTF8 | ConvertFrom-Json).summary
+    }
+}
+
+function Invoke-Candidates {
+    Assert-Exists -Paths @((Join-Path $AlignmentDir 'model_text'), (Join-Path $DatasetDir 'images')) -Hint '；先跑 -Step align'
+    Invoke-SceneStep -Script $ScriptName -Step 'candidates' -Action {
+        $out = New-StepOutput -Path (Join-Path $RefRoot 'b311\candidates') -Root $RefRoot -Replace
+        Invoke-Native -FilePath $ScenePython -LogPath (Join-Path $SceneLogsDir 'run_b311-candidates.log') -ArgumentList @(
+            (Join-Path $PSScriptRoot 'ref_candidates.py'), '--config', $Config, '--frames-dir', $FramesDir,
+            '--dataset', $DatasetDir, '--out-dir', $out)
+        $out
+    }
+}
+
 switch ($Step) {
     'frames' { Invoke-ExtractFrames }
     'sfm' { Invoke-Sfm }
+    'align' { Invoke-Align }
+    'candidates' { Invoke-Candidates }
 }
 
 'RUN_B311_{0}_DONE' -f $Step.ToUpper()

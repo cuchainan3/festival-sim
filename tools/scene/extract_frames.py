@@ -1,4 +1,4 @@
-"""从 B311 的原片里挑帧，并按原版 3DGS 的载入方式量每帧占多少内存
+"""从 B311 的原片里挑帧，按原版 3DGS 的载入方式量每帧占多少内存，给训练准备缩小一半的图
 
 用法：
     python extract_frames.py extract --config b311.json --raw-dir <原片目录> --out-dir <帧目录> [--workers 6]
@@ -7,6 +7,8 @@
     python extract_frames.py measure-load --config b311.json --frames-dir <帧目录> --sample-dir <临时目录> --gs-dir <3DGS 工作副本>
         取几十张帧缩成一半（模拟 images_2），照 readColmapCameras 和 loadCam 的写法载入，
         量进程私有内存的增量，推算全部帧的总量，写 <帧目录>\\load_measure.json；结束打印 MEASURE_LOAD_DONE
+    python extract_frames.py half --src <图像目录> --dst <输出目录> [--quality 95] [--workers 8]
+        把目录里的 JPEG 都缩成一半（宽高各取整除 2）存到输出目录，给 3DGS 的 -i images_2 用；结束打印 HALF_IMAGES_DONE
 只读原片，不改动它们。
 """
 
@@ -40,6 +42,32 @@ def segment_window(config, segment, default=None):
     if segment in station['segments']:
         return station['window_seconds']
     return config['window_seconds'] if default is None else default
+
+
+def write_half(src, dst, quality):
+    # 宽高各整除 2，面积平均缩小；3DGS 训练用的 images_2 和量内存的样本都这样做
+    image = cv2.imread(src)
+    if image is None:
+        raise RuntimeError(f'读不出 {src}')
+    half = cv2.resize(image, (image.shape[1] // 2, image.shape[0] // 2), interpolation=cv2.INTER_AREA)
+    if not cv2.imwrite(dst, half, [cv2.IMWRITE_JPEG_QUALITY, quality]):
+        raise RuntimeError(f'写不出 {dst}')
+    return half.shape[1], half.shape[0]
+
+
+def _half_task(task):
+    return write_half(*task)
+
+
+def run_half(args):
+    names = sorted(name for name in os.listdir(args.src) if name.lower().endswith('.jpg'))
+    os.makedirs(args.dst, exist_ok=True)
+    tasks = [(os.path.join(args.src, name), os.path.join(args.dst, name), args.quality) for name in names]
+    with Pool(args.workers) as pool:
+        sizes = set(pool.map(_half_task, tasks))
+    print(f'缩了 {len(names)} 张，尺寸 {sorted(sizes)}')
+    print('HALF_IMAGES_DONE')
+    return 0
 
 
 def list_videos(config, raw_dir):
@@ -194,10 +222,8 @@ def run_measure_load(args):
     os.makedirs(args.sample_dir, exist_ok=True)
     paths = []
     for row in picked:
-        image = cv2.imread(os.path.join(args.frames_dir, row['file']))
-        half = cv2.resize(image, (image.shape[1] // 2, image.shape[0] // 2), interpolation=cv2.INTER_AREA)
         path = os.path.join(args.sample_dir, row['file'])
-        cv2.imwrite(path, half, [cv2.IMWRITE_JPEG_QUALITY, config['jpeg_quality']])
+        write_half(os.path.join(args.frames_dir, row['file']), path, config['jpeg_quality'])
         paths.append(path)
 
     # 3DGS 用 -r 1 训练 images_2，读法照 readColmapCameras（Image.open）和 loadCam（data_device 为 CPU）
@@ -249,9 +275,16 @@ def main():
     measure.add_argument('--frames-dir', required=True)
     measure.add_argument('--sample-dir', required=True)
     measure.add_argument('--gs-dir', required=True)
+    half = sub.add_parser('half')
+    half.add_argument('--src', required=True)
+    half.add_argument('--dst', required=True)
+    half.add_argument('--quality', type=int, default=95)
+    half.add_argument('--workers', type=int, default=8)
     args = parser.parse_args()
     if args.command == 'extract':
         return run_extract(args)
+    if args.command == 'half':
+        return run_half(args)
     return run_measure_load(args)
 
 

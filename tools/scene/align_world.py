@@ -188,7 +188,8 @@ def compute_alignment(cameras, points, rows, config, rng):
 
     # 原点：锚帧相机位置的中位数落到地面，再沿前方往回退持机偏移
     anchor_centres = np.array([cameras[name]['center'] for name in anchors])
-    median_centre = np.median(anchor_centres, axis=0)
+    # 中位数在对齐后的三条轴上逐轴取，和套过变换后在世界坐标里取的一致
+    median_centre = rotation.T @ np.median(anchor_centres @ rotation.T, axis=0)
     on_floor = median_centre - (median_centre @ up - floor) * up
     origin = on_floor - forward * (config['align']['hold_offset_m'] / scale)
     translation = -scale * rotation @ origin

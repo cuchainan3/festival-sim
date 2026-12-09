@@ -10,6 +10,10 @@
     python check_b311.py sfm --config b311.json --frames-dir <帧目录> --colmap-dir <建模目录>
         在建模目录的 text 子目录里挑注册最多的模型；注册比例、各段都在这个模型里、平均重投影误差；
         结果写 <建模目录>\\sfm_check.json，chosen 是挑中的模型子目录
+    python check_b311.py align --config b311.json --frames-dir <帧目录> --alignment-dir <数据集>\\alignment
+        按 alignment.json 查对齐的判据；再读套过变换的模型（model_text），核对锚帧确实落在原点附近、离地高度对得上
+    python check_b311.py dataset --dataset <数据集> --gs-dir <3DGS 工作副本> --expected <注册数>
+        在 3DGS 工作副本里用 readColmapSceneInfo 读 images_2，相机数等于注册数；images_2 和 images 张数相同、尺寸是一半
 通过时最后一行打印 CHECK_B311_OK；失败以非零退出码结束。
 """
 
@@ -226,6 +230,84 @@ def check_sfm(args):
         raise RuntimeError(f'{len(problems)} 个问题')
 
 
+def check_align(args):
+    with open(args.config, encoding='utf-8') as stream:
+        config = json.load(stream)
+    limits = config['align']
+    with open(os.path.join(args.alignment_dir, 'alignment.json'), encoding='utf-8') as stream:
+        record = json.load(stream)
+    problems = []
+    if record['up_floor_angle_deg'] > limits['max_up_floor_angle_deg']:
+        problems.append(f'竖直方向和地面法线夹角 {record["up_floor_angle_deg"]} 度')
+    if record['right_tilt_deg']['p90'] > limits['max_right_tilt_p90_deg']:
+        problems.append(f'相机右方偏离水平面的 90 分位 {record["right_tilt_deg"]["p90"]} 度')
+    low, high = limits['anchor_height_range_m']
+    heights = record['anchor_height_m']
+    if heights['min'] < low or heights['max'] > high:
+        problems.append(f'锚帧相机离地 {heights["min"]}～{heights["max"]} 米，不在 {low}～{high} 米')
+    if record['scale_source']['spread'] > limits['max_circle_scale_spread']:
+        problems.append(f'三圈算出的比例相差 {record["scale_source"]["spread"]:.1%}')
+    tolerance = limits['side_evidence_tolerance']
+    expected_low, expected_high = limits['expected_anchor_height_m']
+    median_height = record['side_evidence']['anchor_height_median_m']
+    if not expected_low * (1 - tolerance) <= median_height <= expected_high * (1 + tolerance):
+        problems.append(f'旁证：锚帧离地中位数 {median_height} 米，和推断的 {expected_low}～{expected_high} 米相差超过 {tolerance:.0%}')
+    desk = record['side_evidence']['desk_layer_m']
+    if desk is not None and abs(desk / limits['expected_desk_height_m'] - 1) > tolerance:
+        problems.append(f'旁证：桌面一层在 {desk} 米，和推断的 {limits["expected_desk_height_m"]} 米相差超过 {tolerance:.0%}')
+
+    # 套过变换的模型里，锚帧应当在记号前方持机偏移处、离地高度和算的一样；核对 COLMAP 按预想的方式套了变换
+    rows = load_rows(args.frames_dir)
+    anchors = {row['file'] for row in rows if row['kind'] != 'window'}
+    _, images, _ = colmap_model.read_model(os.path.join(args.alignment_dir, 'model_text'))
+    centres = np.array([colmap_model.camera_center(image) for image in images.values() if image.name in anchors])
+    median = np.median(centres, axis=0)
+    expected = np.array([0.0, -median_height, limits['hold_offset_m']])
+    offset = float(np.linalg.norm(median - expected))
+    if offset > 0.05:
+        problems.append(f'套过变换的模型里锚帧中位数在 {np.round(median, 3).tolist()}，应在 {expected.tolist()} 附近（差 {offset:.3f} 米）')
+    summary = (f'比例 {record["scale"]:.5f}，地面夹角 {record["up_floor_angle_deg"]} 度，右方倾斜 90 分位 {record["right_tilt_deg"]["p90"]} 度，'
+               f'锚帧离地 {heights["min"]}～{heights["max"]} 米（中位数 {median_height}），三圈比例相差 {record["scale_source"]["spread"]:.1%}，'
+               f'桌面一层 {desk} 米，套用后锚帧偏差 {offset:.3f} 米')
+    print(summary)
+    with open(os.path.join(args.alignment_dir, 'align_check.json'), 'w', encoding='utf-8') as stream:
+        json.dump({'summary': summary, 'anchor_median_after_transform': np.round(median, 4).tolist(), 'problems': problems},
+                  stream, ensure_ascii=False, indent=1)
+    if problems:
+        for problem in problems:
+            print('问题：' + problem)
+        raise RuntimeError(f'{len(problems)} 个问题')
+
+
+def check_dataset(args):
+    from PIL import Image
+
+    sys.path.insert(0, args.gs_dir)
+    from scene.dataset_readers import readColmapSceneInfo
+
+    info = readColmapSceneInfo(args.dataset, 'images_2', False)
+    cameras = info.train_cameras
+    full = sorted(os.listdir(os.path.join(args.dataset, 'images')))
+    half = sorted(os.listdir(os.path.join(args.dataset, 'images_2')))
+    with Image.open(os.path.join(args.dataset, 'images', full[0])) as image:
+        full_size = image.size
+    with Image.open(os.path.join(args.dataset, 'images_2', half[0])) as image:
+        half_size = image.size
+    print(f'3DGS 读出 {len(cameras)} 个相机，{len(info.point_cloud.points)} 个初始点；images {len(full)} 张 {full_size}，'
+          f'images_2 {len(half)} 张 {half_size}')
+    problems = []
+    if len(cameras) != args.expected:
+        problems.append(f'3DGS 读出 {len(cameras)} 个相机，注册的是 {args.expected} 张')
+    if full != half:
+        problems.append('images 和 images_2 的文件名不一致')
+    if half_size != (full_size[0] // 2, full_size[1] // 2):
+        problems.append(f'images_2 的尺寸 {half_size} 不是 {full_size} 的一半')
+    if problems:
+        for problem in problems:
+            print('问题：' + problem)
+        raise RuntimeError(f'{len(problems)} 个问题')
+
+
 def main():
     parser = argparse.ArgumentParser(description='检查 B311 流程的产物')
     sub = parser.add_subparsers(dest='command', required=True)
@@ -241,13 +323,25 @@ def main():
     sfm.add_argument('--config', required=True)
     sfm.add_argument('--frames-dir', required=True)
     sfm.add_argument('--colmap-dir', required=True)
+    align = sub.add_parser('align')
+    align.add_argument('--config', required=True)
+    align.add_argument('--frames-dir', required=True)
+    align.add_argument('--alignment-dir', required=True)
+    dataset = sub.add_parser('dataset')
+    dataset.add_argument('--dataset', required=True)
+    dataset.add_argument('--gs-dir', required=True)
+    dataset.add_argument('--expected', type=int, required=True)
     args = parser.parse_args()
     if args.command == 'frames':
         check_frames(args)
     elif args.command == 'probe':
         check_probe(args)
-    else:
+    elif args.command == 'sfm':
         check_sfm(args)
+    elif args.command == 'align':
+        check_align(args)
+    else:
+        check_dataset(args)
     print('CHECK_B311_OK')
     return 0
 
