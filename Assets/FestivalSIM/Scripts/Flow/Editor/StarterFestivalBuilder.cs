@@ -10,7 +10,7 @@ namespace FestivalSIM.Flow.EditorTools
 {
     /// <summary>
     /// 生成两个起步用的节日：Daily（占位的地面和课桌，以后放 B311 教室）、Sample（演示怎样拿数据、怎样暂时不让切走）
-    /// 只覆盖这两个场景；模块和顺序里没有它们时由新建节日的步骤补上，已有的不动
+    /// 只覆盖这两个场景；Sample 的模块、两个场景在顺序里的项没有时补上，已有的不动
     /// </summary>
     public static class StarterFestivalBuilder
     {
@@ -57,9 +57,9 @@ namespace FestivalSIM.Flow.EditorTools
                 + "、" + FestivalSceneCreator.ScenePathFor(SampleName));
         }
 
+        // Daily 暂时没有代码，不建程序集（没有脚本的程序集每次编译都会警告）
         static void BuildDaily()
         {
-            FestivalSceneCreator.EnsureModule(DailyName);
             Scene scene = FestivalSceneCreator.NewFestivalScene(DailyName, out Transform root);
             Material material = DefaultMaterial();
             CreatePrimitive(PrimitiveType.Plane, "Floor", root, Vector3.zero, Vector3.one, material);
