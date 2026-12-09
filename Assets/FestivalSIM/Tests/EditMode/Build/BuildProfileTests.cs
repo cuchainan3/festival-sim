@@ -6,7 +6,7 @@ using NUnit.Framework;
 namespace FestivalSIM.Tests.EditMode
 {
     /// <summary>
-    /// 录制包附带的批处理里写的是录制程序的命令行参数：Build 不引用 Recording，这里看住两边的字符串一致
+    /// 打包配置的约定：录制包批处理里的参数和录制程序一致（Build 不引用 Recording，靠这里看住）；对照包只差渲染方式
     /// </summary>
     public class BuildProfileTests
     {
@@ -25,6 +25,27 @@ namespace FestivalSIM.Tests.EditMode
 
             StringAssert.Contains(" " + GestureRecorder.PracticeArgument + " ", content);
             StringAssert.Contains(" " + RecordingLocations.RecordingsDirectoryArgument + " ", content);
+        }
+
+        [Test]
+        public void MultipassViewer_DiffersFromViewerOnlyInStereoMode()
+        {
+            BuildProfile viewer = BuildProfile.SplatViewer;
+            BuildProfile multipass = BuildProfile.SplatViewerMultipass;
+
+            Assert.That(viewer.Stereo, Is.EqualTo(BuildProfile.StereoMode.SinglePassInstanced));
+            Assert.That(multipass.Stereo, Is.EqualTo(BuildProfile.StereoMode.MultiPass));
+            Assert.That(multipass.Scenes, Is.EqualTo(viewer.Scenes));
+            Assert.That(multipass.HandbookPath, Is.EqualTo(viewer.HandbookPath));
+            Assert.That(multipass.Options, Is.EqualTo(viewer.Options));
+            Assert.That(multipass.Name, Is.Not.EqualTo(viewer.Name));
+        }
+
+        [Test]
+        public void OtherProfiles_UseSinglePassInstanced()
+        {
+            Assert.That(BuildProfile.TemplateDemo.Stereo, Is.EqualTo(BuildProfile.StereoMode.SinglePassInstanced));
+            Assert.That(BuildProfile.GestureRecorder.Stereo, Is.EqualTo(BuildProfile.StereoMode.SinglePassInstanced));
         }
 
         static string FindContent(IReadOnlyList<KeyValuePair<string, string>> files, string name)

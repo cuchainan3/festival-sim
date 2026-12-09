@@ -45,7 +45,16 @@ namespace FestivalSIM.Build.EditorTools
         }
 
         /// <summary>
+        /// 批处理入口：-executeMethod FestivalSIM.Build.EditorTools.BuildCommands.BuildSplatViewerMultipass
+        /// </summary>
+        public static void BuildSplatViewerMultipass()
+        {
+            RunBatch(BuildProfile.SplatViewerMultipass);
+        }
+
+        /// <summary>
         /// 按打包配置打包；场景或手册不在、OpenXR 或渲染设置不对、打包失败时返回 false，原因写进日志
+        /// 打包配置要的渲染方式和全工程不同时，临时切换，打完不论成败都改回并核对
         /// </summary>
         public static bool Build(BuildProfile profile)
         {
@@ -87,7 +96,7 @@ namespace FestivalSIM.Build.EditorTools
                 return false;
             }
 
-            // 3DGS 插件按一遍画两只眼接入；换成左右眼各画一遍，所有内容的绘制提交会多一倍
+            // 3DGS 插件按一遍画两只眼接入；换成左右眼各画一遍，所有内容的绘制提交会多一倍，全工程不用它
             if (!OpenXRSetup.IsStandaloneSinglePassInstanced())
             {
                 Debug.LogError("[BuildCommands] Windows 平台的 OpenXR 渲染方式不是 Single Pass Instanced");
@@ -107,6 +116,38 @@ namespace FestivalSIM.Build.EditorTools
                 return false;
             }
 
+            bool switched = profile.Stereo != BuildProfile.StereoMode.SinglePassInstanced;
+            bool succeeded;
+            if (switched)
+            {
+                OpenXRSetup.SetStandaloneStereoMode(profile.Stereo);
+            }
+
+            try
+            {
+                Debug.Log("[BuildCommands] " + profile.Name + "：OpenXR 渲染方式 " + OpenXRSetup.GetStandaloneStereoMode());
+                succeeded = BuildPlayerAndWriteFiles(profile, projectRoot);
+            }
+            finally
+            {
+                if (switched)
+                {
+                    OpenXRSetup.SetStandaloneStereoMode(BuildProfile.StereoMode.SinglePassInstanced);
+                }
+            }
+
+            // 改回失败的话，之后打的包都会变成另一种渲染方式，所以算这次打包失败
+            if (switched && !OpenXRSetup.IsStandaloneSinglePassInstanced())
+            {
+                Debug.LogError("[BuildCommands] 渲染方式没有改回 Single Pass Instanced，检查 OpenXR 设置");
+                return false;
+            }
+
+            return succeeded;
+        }
+
+        static bool BuildPlayerAndWriteFiles(BuildProfile profile, string projectRoot)
+        {
             string outputDirectory = Path.Combine(projectRoot, "Builds", profile.Name);
             string debugDirectory = outputDirectory + DebugDirectorySuffix;
 

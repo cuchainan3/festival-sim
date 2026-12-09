@@ -11,6 +11,16 @@ namespace FestivalSIM.Build.EditorTools
     public sealed class BuildProfile
     {
         const string VrTestHandbook = "docs/manuals/vr_test_handbook.md";
+        const string SplatViewerHandbook = "docs/manuals/splat_viewer_handbook.md";
+
+        /// <summary>
+        /// 头显的渲染方式：一遍画两只眼（全工程的设置），或左右眼各画一遍（只在打对照包时临时切换）
+        /// </summary>
+        public enum StereoMode
+        {
+            SinglePassInstanced,
+            MultiPass,
+        }
 
         /// <summary>
         /// 只含模板 BasicScene（XR Origin、地面、灯光）的包，用来验证打包流程和 VR 机器上的 OpenXR 运行
@@ -56,7 +66,17 @@ namespace FestivalSIM.Build.EditorTools
             "SplatViewer",
             new[] { "Assets/FestivalSIM/Scenes/Dev/SplatViewer.unity" },
             BuildOptions.None,
-            "docs/manuals/splat_viewer_handbook.md");
+            SplatViewerHandbook);
+
+        /// <summary>
+        /// 和 SplatViewer 只差渲染方式：左右眼各画一遍，用来对照头显里 3DGS 的闪烁是不是两只眼共用一次排序造成的
+        /// </summary>
+        public static readonly BuildProfile SplatViewerMultipass = new BuildProfile(
+            "SplatViewer-multipass",
+            new[] { "Assets/FestivalSIM/Scenes/Dev/SplatViewer.unity" },
+            BuildOptions.None,
+            SplatViewerHandbook,
+            stereoMode: StereoMode.MultiPass);
 
         public BuildProfile(
             string name,
@@ -64,7 +84,8 @@ namespace FestivalSIM.Build.EditorTools
             BuildOptions options,
             string handbookPath,
             IReadOnlyList<KeyValuePair<string, string>> extraFiles = null,
-            IReadOnlyList<KeyValuePair<string, string>> siblingFiles = null)
+            IReadOnlyList<KeyValuePair<string, string>> siblingFiles = null,
+            StereoMode stereoMode = StereoMode.SinglePassInstanced)
         {
             Name = name;
             Scenes = scenes;
@@ -72,6 +93,7 @@ namespace FestivalSIM.Build.EditorTools
             HandbookPath = handbookPath;
             ExtraFiles = extraFiles ?? Array.Empty<KeyValuePair<string, string>>();
             SiblingFiles = siblingFiles ?? Array.Empty<KeyValuePair<string, string>>();
+            Stereo = stereoMode;
         }
 
         /// <summary>
@@ -100,5 +122,10 @@ namespace FestivalSIM.Build.EditorTools
         /// 打包后写在 Builds/ 下、包目录旁边的文件：只给开发机用，拷包时不会被带走
         /// </summary>
         public IReadOnlyList<KeyValuePair<string, string>> SiblingFiles { get; }
+
+        /// <summary>
+        /// 这个包用的渲染方式；不是全工程的 Single Pass Instanced 时，打包时临时切换、打完改回
+        /// </summary>
+        public StereoMode Stereo { get; }
     }
 }

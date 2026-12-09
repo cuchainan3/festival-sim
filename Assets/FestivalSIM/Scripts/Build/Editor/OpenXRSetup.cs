@@ -226,6 +226,40 @@ namespace FestivalSIM.Build.EditorTools
         }
 
         /// <summary>
+        /// Windows 平台 OpenXR 当前的渲染方式；拿不到设置时抛异常
+        /// </summary>
+        public static BuildProfile.StereoMode GetStandaloneStereoMode()
+        {
+            return StandaloneSettings().renderMode == OpenXRSettings.RenderMode.MultiPass
+                ? BuildProfile.StereoMode.MultiPass
+                : BuildProfile.StereoMode.SinglePassInstanced;
+        }
+
+        /// <summary>
+        /// 改 Windows 平台 OpenXR 的渲染方式并存盘；打对照包时临时切换用，调用方负责改回
+        /// </summary>
+        public static void SetStandaloneStereoMode(BuildProfile.StereoMode mode)
+        {
+            OpenXRSettings settings = StandaloneSettings();
+            settings.renderMode = mode == BuildProfile.StereoMode.MultiPass
+                ? OpenXRSettings.RenderMode.MultiPass
+                : OpenXRSettings.RenderMode.SinglePassInstanced;
+            EditorUtility.SetDirty(settings);
+            AssetDatabase.SaveAssets();
+        }
+
+        static OpenXRSettings StandaloneSettings()
+        {
+            OpenXRSettings settings = OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Standalone);
+            if (settings == null)
+            {
+                throw new InvalidOperationException("拿不到 Windows 平台的 OpenXR 设置");
+            }
+
+            return settings;
+        }
+
+        /// <summary>
         /// 批处理入口：-executeMethod FestivalSIM.Build.EditorTools.OpenXRSetup.RepairSettingsBatch
         /// 成功以退出码 0 结束，失败以 1 结束
         /// </summary>
