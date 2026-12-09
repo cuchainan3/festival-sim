@@ -67,6 +67,16 @@ namespace FestivalSIM.Interaction
             return count;
         }
 
+        void OnEnable()
+        {
+            InteractionSources.Register(this);
+        }
+
+        void OnDisable()
+        {
+            InteractionSources.Unregister(this);
+        }
+
         void Start()
         {
             if (_openOnStart)

@@ -31,6 +31,21 @@ namespace FestivalSIM.Interaction
         /// </summary>
         public bool IsRunning => _subsystem != null && _subsystem.running;
 
+        /// <summary>
+        /// 头（XR Origin 的相机），和关节在同一个参考系；工具箱用它算手相对头的位置
+        /// </summary>
+        internal Transform Head => _origin != null && _origin.Camera != null ? _origin.Camera.transform : null;
+
+        void OnEnable()
+        {
+            InteractionSources.Register(this);
+        }
+
+        void OnDisable()
+        {
+            InteractionSources.Unregister(this);
+        }
+
         void Update()
         {
             using (UpdateMarker.Auto())
