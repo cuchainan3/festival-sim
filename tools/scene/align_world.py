@@ -99,6 +99,8 @@ def circle_through(a, b, c):
 
 def fit_circle(points, rng, iterations=2000):
     # 随机抽三点定圆，取圆周附近点最多的那个，再在这些点上做最小二乘
+    # 容差按圆的半径取比例，所以要排除比点群大得多的圆：近乎共线的三点定出的大圆会把所有点都算进去
+    spread = float(np.max(np.linalg.norm(points - np.median(points, axis=0), axis=1)))
     best = None
     for _ in range(iterations):
         sample = points[rng.choice(len(points), 3, replace=False)]
@@ -106,9 +108,13 @@ def fit_circle(points, rng, iterations=2000):
         if circle is None:
             continue
         centre, radius = circle
+        if radius > 1.5 * spread:
+            continue
         inliers = np.abs(np.linalg.norm(points - centre, axis=1) - radius) <= CIRCLE_INLIER_FRACTION * radius
         if best is None or inliers.sum() > best.sum():
             best = inliers
+    if best is None or best.sum() < 6:
+        raise RuntimeError('拟不出圆：圆周附近的点太少')
     chosen = points[best]
     # 代数拟合：x² + y² = 2ax + 2by + c
     design = np.column_stack([2 * chosen[:, 0], 2 * chosen[:, 1], np.ones(len(chosen))])
