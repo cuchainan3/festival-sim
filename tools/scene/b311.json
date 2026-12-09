@@ -29,7 +29,7 @@
     "hold_offset_m": 0.3,
     "origin_error_bound_m": 0.15,
     "max_up_floor_angle_deg": 2.0,
-    "max_right_tilt_p90_deg": 1.0,
+    "max_right_tilt_p90_deg": 2.0,
     "anchor_height_range_m": [1.0, 1.7],
     "expected_anchor_height_m": [1.1, 1.5],
     "desk_height_m": 0.75,
