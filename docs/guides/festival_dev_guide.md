@@ -1,0 +1,166 @@
+# 节日开发说明
+
+给做节日的同学。这里讲怎样新建一个节日、节日场景里要守哪几条约定、怎样拿到手和麦克风的数据。节日里做什么、代码怎么组织，由你自己定。
+
+框架还在搭：节日切换和数据入口已经能用，触碰、捏合、挥手、吹气这些现成的判断（工具箱）还在做，做好后补进这份说明。
+
+## 框架是什么样的
+
+- **主场景** `Assets/FestivalSIM/Scenes/Main.unity` 一直在：头显相机、空手的 XR Origin、节日切换、手和麦克风的读取都在这里，全工程只有这一份。它由工具生成，不要在 Editor 里改它。
+
+- **每个节日一个场景**，放在 `Assets/FestivalSIM/Scenes/Festivals/`，切到它时叠加加载进来，切走时整个卸掉。节日之间的顺序写在 `Assets/FestivalSIM/ScriptableObjects/FestivalSequence.asset` 里。
+
+- **每个节日一个代码目录** `Assets/FestivalSIM/Scripts/<节日名>/`，有自己的程序集定义 `FestivalSIM.<节日名>.asmdef`，命名空间写 `FestivalSIM.<节日名>`。
+
+- 现在有两个起步用的节日：`Daily`（日常教室，现在是占位的地面和课桌，以后换成 B311 教室的 3DGS）、`Sample`（示例，见下面"示例节日"）。
+
+## 新建一个节日
+
+1. 菜单 **FestivalSIM → 新建节日**，在弹出的保存框里输入节日名，保存在默认的 `Scenes/Festivals/` 里。
+
+2. 节日名用英文，以大写字母开头，只有字母和数字，例如 `Halloween`、`SpringFestival`。它会成为场景名、目录名、程序集名和命名空间，起好以后不要随便改。
+
+3. 命令会建好：
+   - 节日场景：只有一个根物体（名字就是节日名，挂着 `FestivalScene`），下面有一盏平行光。
+   - 代码目录和程序集定义：已经引用了框架（`FestivalSIM.Flow`、`FestivalSIM.Interaction`）、XR Hands、XR Core Utils、XR Interaction Toolkit、Input System、UGUI；要用别的包，自己在程序集定义里加。
+   - 节日顺序里加上这个节日（排在最后，可以在 `FestivalSequence.asset` 的 Inspector 里调顺序）。
+
+4. 刚建好时 Console 里会有一条黄色警告"……will not be compiled, because it has no scripts"：程序集里还没有脚本。在 `Scripts/<节日名>/` 里写了第一个脚本，它就没了。
+
+## 在 Editor 里试
+
+- **打开自己的节日场景直接按 Play** 就行：会自动从主场景起、从你这个节日开始。按 Play 时会先问要不要存盘，因为节日场景是从磁盘重新加载的，不存的话看到的是上次存的样子。
+
+- 打开别的场景（例如 `Scenes/Dev/` 下的录制场景）按 Play，照常从那个场景开始。
+
+- **没接头显时**自动换成 XRI 的模拟器，并直接进入"模拟手"的模式。模拟器的按键看 Game 窗口里它自己的面板（移动头、移动手、换手型）。框架另外用了两个模拟器没占的键：
+  - **PageDown**：切到下一个节日。
+  - **按住 PageUp**：假装在吹气（麦克风电平变成 0.3）。
+  - 按键前先点一下 Game 窗口，让它拿到键盘。
+
+- Game 窗口左上角的调试显示写着当前节日、最近一次没切成功的原因、手在不在、麦克风电平。
+
+## 节日场景的约定
+
+框架只要求这几条，结构检查会查前三条：
+
+1. **所有东西放在唯一的根物体下面**（就是挂 `FestivalScene` 的那个）。场景里不要有第二个根物体。
+
+2. **不放只在主场景里有的东西**：相机、`AudioListener`、`EventSystem`、XR Origin、`XR Interaction Manager`。要用 XRI 的可交互组件（例如 `XRGrabInteractable`）时，它会自己找到主场景里的那个 `XR Interaction Manager`。
+
+3. **`Scenes/Festivals/` 里只放顺序里的节日。** 试验用的场景放别处。改了节日场景的名字或挪了位置，要跟着改 `FestivalSequence.asset` 里的路径。
+
+4. **灯和天空盒由节日自己管**：主场景不放灯，切到哪个节日，光照就跟着那个节日的场景。
+
+5. **运行时生成的物体**挂到根物体下面，或者等 `Entered` 之后再生成；不要用 `DontDestroyOnLoad`。原因见下面"先后"。
+
+6. **麦克风只由框架打开**，节日里不要自己调 `Microphone.Start`，用 `FestivalRuntime.Microphone` 读。
+
+## 拿框架的数据
+
+节日脚本从静态入口 `FestivalRuntime` 拿框架的东西，在 `Awake` 里就能用：
+
+| 属性 | 是什么 |
+|---|---|
+| `FestivalRuntime.Flow` | 节日切换（`FestivalFlow`） |
+| `FestivalRuntime.Hands` | 手（`HandTracking`）：`IsTracked(Handedness)`、`TryGetJointPose(Handedness, XRHandJointID, out Pose)`，关节是世界坐标 |
+| `FestivalRuntime.Microphone` | 麦克风（`MicrophoneInput`）：`Level` 是最近约 50 毫秒的音量（0～1），`ReadRecent(Span<float>)` 取最近的样本 |
+| `FestivalRuntime.Head` | 头显相机的 `Transform` |
+| `FestivalRuntime.Origin` | `XROrigin` |
+
+主场景没就绪时这些都返回 null（例如退出 Play 时各场景销毁的先后不定），用之前判断一下。例子：
+
+```csharp
+using FestivalSIM.Flow;
+using FestivalSIM.Interaction;
+using UnityEngine;
+using UnityEngine.XR.Hands;
+
+namespace FestivalSIM.Halloween
+{
+    public sealed class PumpkinLamp : MonoBehaviour
+    {
+        [SerializeField]
+        FestivalScene _festival;
+
+        void OnEnable()
+        {
+            _festival.Entered += OnEntered;
+        }
+
+        void OnDisable()
+        {
+            _festival.Entered -= OnEntered;
+        }
+
+        void OnEntered()
+        {
+            // 放音乐、开始互动
+        }
+
+        void Update()
+        {
+            HandTracking hands = FestivalRuntime.Hands;
+            if (hands != null && hands.TryGetJointPose(Handedness.Right, XRHandJointID.IndexTip, out Pose tip))
+            {
+                // tip.position 是右手食指尖的世界坐标
+            }
+
+            MicrophoneInput microphone = FestivalRuntime.Microphone;
+            float level = microphone != null ? microphone.Level : 0f;
+        }
+    }
+}
+```
+
+手的数据也可以直接用 XR Hands 自己的接口；XRI 的可交互组件也能直接用。用不用框架的工具箱都行。
+
+## 进入和离开的先后
+
+切到你的节日时：
+
+1. 你的场景加载进来，场景里物体的 `Awake`、`OnEnable` 先执行。这时**活动场景还是上一个节日**：在这两个回调里 `Instantiate` 出来的物体，不挂到根物体下面就会落进别的场景，跟着别的场景被卸掉。
+
+2. 框架检查你的场景（唯一的根物体、挂着 `FestivalScene`）。不通过就卸掉你的场景，留在原来的节日。
+
+3. 通过后，你的场景成为活动场景，上一个节日收到 `Leaving` 并被卸载。
+
+4. 卸载完成后，你的节日收到 **`Entered`**。要等"真正进来"再做的事（放音乐、开始互动）接在这里。`Start` 可能比 `Entered` 早。
+
+切走时：你的节日先收到 **`Leaving`**（这时下一个节日已经加载好），然后场景卸载，物体的 `OnDisable`、`OnDestroy` 随之执行。切换失败时你什么都收不到。
+
+`Entered`、`Leaving` 有 C# 事件和 Inspector 里的 `UnityEvent` 两份，不写代码也能在 Inspector 里接。`FestivalScene.IsEntered` 告诉你是不是已经进来了。
+
+## 控制切换
+
+- **暂时不让切走**：把 `FestivalScene.AllowLeave` 设成 false（例如互动进行到一半），完了再设回 true。Inspector 里也能勾。
+
+- **自己发起切换**：`FestivalRuntime.Flow.RequestNext(位置)` 切到下一个，`RequestSwitch("节日名", 位置)` 切到某个节日。"位置"是触发切换的地方（例如手掌），留给以后的过渡效果。返回 false 表示被拒绝，原因在 `LastProblem`。
+
+- 这些情况会被拒绝：正在切换、当前节日不让切走、目标就是当前节日、顺序里没有这个名字。
+
+- 切换成功发 `Switched(上一个节日名, 新节日)`，没进去发 `SwitchFailed(节日名, 原因)`。
+
+## 示例节日 Sample
+
+`Scenes/Festivals/Sample.unity` 和 `Scripts/Sample/` 演示两件事：
+
+- `SampleStatusDisplay`：从 `FestivalRuntime` 读手在不在、麦克风电平，显示在状态牌上。
+
+- `SampleLeaveLock`：进入后 3 秒内不让切走，演示 `Entered` 和 `AllowLeave`。
+
+`Daily`、`Sample` 两个场景由工具生成（菜单 **FestivalSIM → 生成起步节日**），重新生成会覆盖，不要在这两个场景里做自己的东西。
+
+## 自己跑结构检查
+
+菜单 **Window → General → Test Runner**，选 **EditMode**，展开找到 `FestivalScenesTests`，点 **Run Selected**。它会检查：顺序资产里的路径都在、名字不重复、和 `Scenes/Festivals/` 里的场景一一对应；每个节日场景只有一个挂 `FestivalScene` 的根物体，没有主场景才有的东西。改了节日场景、改名或挪动以后跑一次。
+
+## 不要做的事
+
+- 不要点 XRI 的项目检查（Project Validation）里改 OpenXR 设置的修复按钮：OpenXR 的设置由打包工具管，乱改会影响头显里的表现。
+
+- 不要改 `Assets/Samples/` 里的东西（XRI 的示例）；要改先复制到 `Assets/FestivalSIM/` 里。
+
+- 不要在 Editor 里改 `Main.unity`；要改主场景，告诉负责框架的同学。
+
+- 不要先各自往节日里摆教室：几个节日的教室怎样放在同一个位置，等教室的 3DGS 做好后统一定。
