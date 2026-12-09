@@ -44,20 +44,7 @@ namespace FestivalSIM.Flow.EditorTools
         /// </summary>
         public static void BuildBatch()
         {
-            int exitCode = 1;
-            try
-            {
-                BuildScene();
-                exitCode = 0;
-            }
-            catch (Exception exception)
-            {
-                Debug.LogException(exception);
-            }
-            finally
-            {
-                EditorApplication.Exit(exitCode);
-            }
+            SceneBuildUtility.RunBatch(BuildScene);
         }
 
         static void BuildScene()
@@ -73,7 +60,7 @@ namespace FestivalSIM.Flow.EditorTools
 
             CreateFestivalSystem(origin);
 
-            EnsureFolder("Assets/FestivalSIM/Scenes");
+            SceneBuildUtility.EnsureFolder("Assets/FestivalSIM/Scenes");
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
             {
                 throw new InvalidOperationException("保存场景失败：" + ScenePath);
@@ -143,10 +130,10 @@ namespace FestivalSIM.Flow.EditorTools
             MicrophoneInput microphone = systemObject.AddComponent<MicrophoneInput>();
             FestivalSystem system = systemObject.AddComponent<FestivalSystem>();
             systemObject.AddComponent<FrameworkDebugView>();
-            SetReference(hands, "_origin", origin);
-            SetReference(system, "_hands", hands);
-            SetReference(system, "_microphone", microphone);
-            SetReference(system, "_origin", origin);
+            SceneBuildUtility.SetReference(hands, "_origin", origin);
+            SceneBuildUtility.SetReference(system, "_hands", hands);
+            SceneBuildUtility.SetReference(system, "_microphone", microphone);
+            SceneBuildUtility.SetReference(system, "_origin", origin);
 
             // 标了 EditorOnly 的物体打包时被去掉，对模拟器预制体的引用也就不进包
             GameObject simulatorObject = new GameObject("Simulator Fallback (Editor only)");
@@ -159,32 +146,8 @@ namespace FestivalSIM.Flow.EditorTools
                 throw new InvalidOperationException("找不到模拟器预制体，GUID " + SimulatorPrefabGuid);
             }
 
-            SetReference(fallback, "_simulatorPrefab", simulatorPrefab);
-            SetReference(fallback, "_microphone", microphone);
-        }
-
-        static void SetReference(UnityEngine.Object owner, string field, UnityEngine.Object value)
-        {
-            SerializedObject serialized = new SerializedObject(owner);
-            SerializedProperty property = serialized.FindProperty(field);
-            if (property == null)
-            {
-                throw new InvalidOperationException(owner.GetType().Name + " 没有序列化字段 " + field);
-            }
-
-            property.objectReferenceValue = value;
-            serialized.ApplyModifiedPropertiesWithoutUndo();
-        }
-
-        static void EnsureFolder(string folder)
-        {
-            if (AssetDatabase.IsValidFolder(folder))
-            {
-                return;
-            }
-
-            int slash = folder.LastIndexOf('/');
-            AssetDatabase.CreateFolder(folder.Substring(0, slash), folder.Substring(slash + 1));
+            SceneBuildUtility.SetReference(fallback, "_simulatorPrefab", simulatorPrefab);
+            SceneBuildUtility.SetReference(fallback, "_microphone", microphone);
         }
     }
 }
