@@ -190,13 +190,32 @@ function Invoke-Refine {
             'model_converter', '--input_path', $adjusted, '--output_path', $adjustedText, '--output_type', 'TXT')
     }
     Invoke-SceneStep -Script $ScriptName -Step 'refine-weak' -Action {
-        Invoke-Native -FilePath $ScenePython -ArgumentList @(
-            (Join-Path $PSScriptRoot 'check_b311.py'), 'weak', '--config', $Config, '--model', $adjustedText, '--output', $weakList)
-        Invoke-Colmap -Name 'refine-weak' -ArgumentList @(
-            'image_deleter', '--input_path', $adjusted, '--output_path', $RefinedModel, '--image_names_path', $weakList)
-        Invoke-Native -FilePath $SceneColmapExe -ArgumentList @(
-            'model_converter', '--input_path', $RefinedModel, '--output_path', $RefinedText, '--output_type', 'TXT')
-        '去掉 {0} 张' -f @(Get-Content -LiteralPath $weakList).Count
+        # 去掉一批弱帧后，和它们共有的三维点跟着少了，别的帧可能又落到门槛以下，所以最多反复三轮
+        $source = $adjusted
+        $sourceText = $adjustedText
+        $removed = New-Object Collections.Generic.List[string]
+        for ($round = 1; $round -le 3; $round++) {
+            $list = Join-Path $ColmapDir "weak_images_$round.txt"
+            Invoke-Native -FilePath $ScenePython -ArgumentList @(
+                (Join-Path $PSScriptRoot 'check_b311.py'), 'weak', '--config', $Config, '--model', $sourceText, '--output', $list)
+            $names = @(Get-Content -LiteralPath $list | Where-Object { $_ })
+            if ($names.Count -eq 0) {
+                break
+            }
+            $removed.AddRange([string[]]$names)
+            $next = New-StepOutput -Path (Join-Path $ColmapDir "weak_round_$round") -Root $ColmapDir -Replace
+            $nextText = New-StepOutput -Path (Join-Path $ColmapDir "weak_round_${round}_text") -Root $ColmapDir -Replace
+            Invoke-Colmap -Name "refine-weak-$round" -ArgumentList @(
+                'image_deleter', '--input_path', $source, '--output_path', $next, '--image_names_path', $list)
+            Invoke-Native -FilePath $SceneColmapExe -ArgumentList @(
+                'model_converter', '--input_path', $next, '--output_path', $nextText, '--output_type', 'TXT')
+            $source = $next
+            $sourceText = $nextText
+        }
+        Copy-Item -Path (Join-Path $source '*') -Destination $RefinedModel
+        Copy-Item -Path (Join-Path $sourceText '*') -Destination $RefinedText
+        [IO.File]::WriteAllLines($weakList, $removed.ToArray(), (New-Object Text.UTF8Encoding $false))
+        '去掉 {0} 张，{1} 轮' -f $removed.Count, ($round - 1)
     }
     Invoke-SceneStep -Script $ScriptName -Step 'refine-check' -Action {
         Invoke-Native -FilePath $ScenePython -ArgumentList @(

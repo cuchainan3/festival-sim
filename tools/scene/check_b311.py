@@ -331,7 +331,7 @@ def check_refine(args):
     summary = colmap_model.summarize(args.model)
     _, images, points = colmap_model.read_model(args.model)
     counts = observation_counts(images)
-    names = set(images)
+    names = {image.name for image in images.values()}
     segments = sorted({row['segment'] for row in rows})
     missing = [segment for segment in segments if not any(row['segment'] == segment and row['file'] in names for row in rows)]
     anchors = [row['file'] for row in rows if row['kind'] != 'window']
