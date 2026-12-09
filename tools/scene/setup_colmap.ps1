@@ -47,16 +47,18 @@ function Install-Colmap {
         }
         Remove-Item -LiteralPath (Assert-UnderRoot -Path $SceneColmapDir -Root $SceneToolsDir) -Recurse -Force
     }
-    # 包里只有一个顶层目录，先解到临时目录再把它改名成安装目录
+    # 先解到临时目录；4.2.1 的包顶层直接是 bin\、plugins\ 和两个 .bat，以后的版本若多包一层目录就取那一层
     $staging = New-StepOutput -Path (Join-Path $SceneToolsDir 'colmap-staging') -Root $SceneToolsDir -Replace
     Invoke-Native -FilePath 'tar.exe' -ArgumentList @('-xf', $ZipPath, '-C', $staging)
     $top = @(Get-ChildItem -LiteralPath $staging)
-    if ($top.Count -ne 1 -or -not $top[0].PSIsContainer) {
-        throw ('包里的顶层不是一个目录：' + (($top | ForEach-Object { $_.Name }) -join ', '))
+    if ($top.Count -eq 1 -and $top[0].PSIsContainer) {
+        Move-Item -LiteralPath $top[0].FullName -Destination $SceneColmapDir
+        Remove-Item -LiteralPath $staging -Recurse -Force
     }
-    Move-Item -LiteralPath $top[0].FullName -Destination $SceneColmapDir
-    Remove-Item -LiteralPath $staging -Recurse -Force
-    return "解压到 $SceneColmapDir"
+    else {
+        Move-Item -LiteralPath $staging -Destination $SceneColmapDir
+    }
+    return ('解压到 {0}：{1}' -f $SceneColmapDir, ((Get-ChildItem -LiteralPath $SceneColmapDir | ForEach-Object { $_.Name }) -join ', '))
 }
 
 Invoke-SceneStep -Script $ScriptName -Step 'download-colmap' -Action {
