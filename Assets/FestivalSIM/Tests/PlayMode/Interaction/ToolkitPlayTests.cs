@@ -39,6 +39,13 @@ namespace FestivalSIM.Tests.PlayMode
             "FestivalSIM.HandColliders.FixedUpdate",
         };
 
+        // 框架里每帧跑的组件，对照 GC 分配时停掉它们
+        static readonly Type[] PerFrameTypes =
+        {
+            typeof(HandTracking), typeof(MicrophoneInput), typeof(SwitchTrigger), typeof(PinchDetector), typeof(WaveDetector),
+            typeof(BlowDetector), typeof(ProximityHighlight), typeof(InteractionHint), typeof(HandColliders),
+        };
+
         [UnitySetUp]
         public IEnumerator StartFromCheckScene()
         {
@@ -98,18 +105,25 @@ namespace FestivalSIM.Tests.PlayMode
         [UnityTest]
         public IEnumerator SimulatorPinchKey_StartsAPinch()
         {
-            // 模拟器换手型的键：M 是 Pinch，O 是 Open；拇指尖和食指尖在 Pinch 手型下相距 3～5 毫米
+            // 模拟器换手型的键：M 是 Pinch（不按 Shift 时作用于右手），O 是 Open；Pinch 手型下拇指尖和食指尖相距 3～5 毫米
+            // Editor 默认只在 Game 窗口有焦点时把键盘交给游戏，批处理里没有窗口：临时换一份设置，让键盘输入都给游戏
+            InputSettings previous = InputSystem.settings;
+            InputSettings settings = UnityEngine.Object.Instantiate(previous);
+            settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            InputSystem.settings = settings;
             Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
             try
             {
                 yield return Tap(keyboard, Key.M);
-                yield return WaitFor(AnyPinching, "按 M 后有一只手捏住");
+                yield return WaitFor(() => RightPinch().IsPinching, "按 M 后右手捏住");
                 yield return Tap(keyboard, Key.O);
-                yield return WaitFor(() => !AnyPinching(), "按 O 后松开");
+                yield return WaitFor(() => !RightPinch().IsPinching, "按 O 后右手松开");
             }
             finally
             {
                 InputSystem.RemoveDevice(keyboard);
+                InputSystem.settings = previous;
+                UnityEngine.Object.Destroy(settings);
             }
         }
 
@@ -123,6 +137,27 @@ namespace FestivalSIM.Tests.PlayMode
                 debugView.enabled = false;
             }
 
+            StringBuilder report = new StringBuilder("[ToolkitCost] frames=" + MeasuredFrames);
+            yield return Measure(report, "框架开着");
+
+            // 对照：把框架每帧跑的组件都停掉，剩下的 GC 分配来自模拟器、XRI 和 Editor
+            List<Behaviour> stopped = new List<Behaviour>();
+            foreach (Type type in PerFrameTypes)
+            {
+                foreach (UnityEngine.Object found in UnityEngine.Object.FindObjectsOfType(type))
+                {
+                    Behaviour behaviour = (Behaviour)found;
+                    behaviour.enabled = false;
+                    stopped.Add(behaviour);
+                }
+            }
+
+            yield return Measure(report, "框架停掉（停了 " + stopped.Count + " 个组件）");
+            Debug.Log(report.ToString());
+        }
+
+        static IEnumerator Measure(StringBuilder report, string label)
+        {
             List<ProfilerRecorder> recorders = new List<ProfilerRecorder>();
             foreach (string marker in Markers)
             {
@@ -135,7 +170,7 @@ namespace FestivalSIM.Tests.PlayMode
                 yield return null;
             }
 
-            StringBuilder report = new StringBuilder("[ToolkitCost] frames=" + MeasuredFrames);
+            report.Append("\n 【" + label + "】");
             for (int i = 0; i < Markers.Length; i++)
             {
                 AppendStats(report, Markers[i], recorders[i], 1e-3, "us");
@@ -144,7 +179,20 @@ namespace FestivalSIM.Tests.PlayMode
 
             AppendStats(report, "GC Allocated In Frame", gc, 1.0, "B");
             gc.Dispose();
-            Debug.Log(report.ToString());
+        }
+
+        static PinchDetector RightPinch()
+        {
+            foreach (PinchDetector pinch in UnityEngine.Object.FindObjectsOfType<PinchDetector>())
+            {
+                if (pinch.Hand == Handedness.Right)
+                {
+                    return pinch;
+                }
+            }
+
+            Assert.Fail("主场景里没有右手的 PinchDetector");
+            return null;
         }
 
         static bool IsReady()
@@ -153,19 +201,6 @@ namespace FestivalSIM.Tests.PlayMode
             HandTracking hands = FestivalRuntime.IsReady ? FestivalRuntime.Hands : null;
             return flow != null && flow.Current != null && flow.Current.FestivalName == CheckFestival && !flow.IsSwitching
                 && hands != null && hands.IsTracked(Handedness.Left) && hands.IsTracked(Handedness.Right);
-        }
-
-        static bool AnyPinching()
-        {
-            foreach (PinchDetector pinch in UnityEngine.Object.FindObjectsOfType<PinchDetector>())
-            {
-                if (pinch.IsPinching)
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
 
         static IEnumerator WaitFor(Func<bool> condition, string what)
