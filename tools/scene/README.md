@@ -1,6 +1,6 @@
 # tools/scene：3DGS 重建与 ReGS 风格化的流程脚本
 
-属于 scene 模块，规划见 `docs/plans/scene/regs_reproduction/`。脚本在 Windows 开发机上运行（PowerShell 5.1 加 conda 环境 `regs`）；工作副本、数据、产出和日志都在仓库外的数据目录里。
+属于 scene 模块，规划见 `docs/plans/scene/regs_reproduction/`（flower 复现）和 `docs/plans/scene/b311_reconstruction/`（B311 教室重建）。脚本在 Windows 开发机上运行（PowerShell 5.1 加 conda 环境 `regs`）；工作副本、数据、产出和日志都在仓库外的数据目录里。
 
 ## 前提
 
@@ -16,7 +16,7 @@
 
 | 文件 | 做什么 |
 |---|---|
-| `scene_env.ps1` | 共享配置：路径、钉住的第三方提交、环境变量、记日志和调用命令的辅助函数；其余 `.ps1` 都先加载它 |
+| `scene_env.ps1` | 共享配置：路径、钉住的第三方提交和 COLMAP 版本、B311 原片根目录、环境变量；记日志、调用命令、建输出目录（只动某个根目录之下）、采样显存等共用函数；其余 `.ps1` 都先加载它 |
 | `requirements-regs.txt` | 环境里要装的包 |
 | `requirements-regs.lock.txt` | 跑通后导出的完整版本，重建时对照 |
 | `setup_env.ps1` | 建 conda 环境 `regs`，装包，核对 PyTorch 能用 GPU |
@@ -26,6 +26,13 @@
 | `run_flower.ps1` | 跑 flower 流程的一步（`3dgs`、`ref`、`regs`、`render`），每步按退出码、产物和日志里的结束标记判断成败 |
 | `make_ref_view.py` | 由 `run_flower.ps1 -Step ref` 调用：重建 ReGS 要的参考视角，渲染螺旋路径的每一帧和参考图比边缘，留下对齐检查图 |
 | `check_flower.py` | 由 `run_flower.ps1` 调用，检查每一步的产物：训练日志的结束标记和 PSNR、ReGS 能否读入检查点、参考视角对不对得上、渲染图齐不齐 |
+| `image_metrics.py` | 几个图像度量：清晰度（拉普拉斯方差）、边缘图、相关系数；抽帧和参考视角核对共用 |
+| `setup_colmap.ps1` | 下载 COLMAP 和词汇树、核对哈希、解压到数据目录的 `tools\`；`-Probe` 用几帧走一遍 COLMAP 全流程 |
+| `b311.json` | B311 的参数：原片子目录、段数、锚帧时长、抽帧窗口、JPEG 质量、载入内存预算、COLMAP 试跑用哪一段 |
+| `run_b311.ps1` | 跑 B311 流程的一步（现在有 `frames`），每步按退出码、产物和结束标记判断成败 |
+| `extract_frames.py` | 由 `run_b311.ps1 -Step frames` 调用：从原片挑帧；`measure-load` 按 3DGS 的载入方式量每帧内存 |
+| `colmap_model.py` | 读 COLMAP 的文本模型（相机、图像、三维点），四元数转旋转、相机中心 |
+| `check_b311.py` | 检查 B311 每一步的产物：抽帧（`frames`）、COLMAP 试跑（`probe`） |
 | `patches/` | 对第三方代码的全部改动，按仓库分目录 |
 
 ## 怎么跑
@@ -63,6 +70,22 @@
 8. 渲染：`run_flower.ps1 -Step render`（试跑的结果加同样的 `-Iterations`、`-RunName`）。最后一行是 `RUN_FLOWER_RENDER_DONE`。
    - 渲染图在 `output\regs\flower_blue\` 的 `video\`（螺旋路径 120 帧，能写出来时还有 `final_video.mp4`）、`train\`、`test\` 下。
    - 复核用的几张图拷到 `review\flower_blue\`：参考图 `reference.png`，参考视角风格化前后 `ref_view_before.png`、`ref_view_after.png`，螺旋路径上的几帧 `spiral_*.png`（第 0、15、30、45、90 帧），能写出来时还有视频。
+
+## B311 教室
+
+原片在 `D:\Projects\Unity\FestivalSIM-Data\b311\raw\<拍摄日期>\`，只读；根目录写在 `scene_env.ps1`，拍摄日期的子目录写在 `b311.json`。
+
+1. 装 COLMAP：`powershell -ExecutionPolicy Bypass -File setup_colmap.ps1`。下载约 395 MB 的 Windows CUDA 版和 69 MB 的词汇树，按钉住的 SHA256 核对，装到数据目录的 `tools\colmap-<版本>\`。最后一行是 `SETUP_COLMAP_DONE`。
+   - 要连 GitHub；用代理时设好 `HTTPS_PROXY`（下载用 `curl.exe`，它认这个变量）。
+   - 下载的包留在 `cache\`，重装（`-Force`）不用再下。
+
+2. 抽帧：`run_b311.ps1 -Step frames`。并行解码全部原片（默认 6 个进程，`-Workers` 可改），在 5090 那台开发机上约 9 分钟。最后一行是 `RUN_B311_FRAMES_DONE`。
+   - 每段开头、结尾各 2 秒里挑最清楚的一帧作锚帧（拍摄者站在地上的记号处），中间每 1 秒挑最清楚的一帧；原尺寸存成 JPEG，在 `data\b311\frames\`，文件名是"段号_帧号.jpg"。
+   - `frames.csv` 每帧一行（段号、帧号、时间、清晰度、类别）；`videos.json` 每段的帧率、帧数、时长；`frames_check.json` 是检查结果和清晰度分布；`load_measure.json` 是载入内存的实测和推算。
+   - 抽帧前后各记一次原片的文件名、大小、修改时间（`logs\b311-raw-snapshot.txt`），不一样就判失败。
+   - 已抽过要重来，加 `-Force`。
+
+3. COLMAP 试跑：`setup_colmap.ps1 -Probe`，要先抽好帧。取 `b311.json` 指定那一段的前 30 张帧，在 `data\b311\colmap_probe\` 下走一遍提特征、顺序配对、全局建模、转文本、比例 2 的变换、去畸变；GPU 不行的步骤自动退回 CPU。结果在 `logs\colmap_probe.json`。
 
 Python 脚本从 `scene_env.ps1` 设的环境变量 `SCENE_DATA_ROOT` 取数据目录，所以要在加载过它的 PowerShell 里运行；也可以用 `--data-root` 直接给。
 
@@ -114,6 +137,8 @@ Python 脚本从 `scene_env.ps1` 设的环境变量 `SCENE_DATA_ROOT` 取数据�
 
 - `logs\run_flower-<步骤>-<运行名>.log`：`run_flower.ps1` 各步训练、渲染的完整输出（参考视角一步只有一份，叫 `run_flower-ref.log`）；同名的 `-gpu.csv` 是运行期间每秒的整卡显存。
 
+- `logs\run_b311-frames.log`、`run_b311-load.log`：抽帧和量内存的完整输出；`logs\colmap_probe.json`：COLMAP 试跑每步的参数、用时、成败和检查结果，各步的 COLMAP 日志在 `data\b311\colmap_probe\` 下。
+
 - 其他命令的完整输出打在控制台；要留存时自己重定向到文件。
 
 ## 许可
@@ -121,5 +146,9 @@ Python 脚本从 `scene_env.ps1` 设的环境变量 `SCENE_DATA_ROOT` 取数据�
 - LLFF 数据：CC BY 3.0 Unported，许可文件随数据在 `flower_llff\license_CC_BY.txt`。
 
 - Ref-NPR 的参考图：随 Ref-NPR（dvlab-research/Ref-NPR）发布，仓库许可是 Apache-2.0，参考图没有单独的许可说明。
+
+- COLMAP（colmap/colmap）：BSD-3-Clause，许可正文在安装目录的 `COLMAP.bat` 开头。Windows 包里附带 108 个第三方 DLL，包里没有它们的许可文件；按各库通常的许可（未逐个核对版本）：Qt 6、GMP、MPFR 是 LGPL-3.0，SuiteSparse 的 SPQR 是 GPL-2.0 以上，Boost、Ceres、glog、OpenBLAS、OpenImageIO、ONNX Runtime 等是 BSD、Apache 或 MIT 一类。我们只在开发机上运行它，不随项目分发；要转发 COLMAP 本身时再逐个核对。
+
+- COLMAP 的词汇树 `vocab_tree_faiss_flickr100K_words256K.bin`：随 COLMAP 3.11.1 发布，没有单独的许可说明。
 
 - 原版 3DGS（graphdeco-inria/gaussian-splatting）、ReGS（HarukiYqM/Reference-based-Scene-Stylization）和它们带的光栅器、`simple-knn` 都用 Inria 的 Gaussian-Splatting License，只允许非商业的研究和评估用途。`patches/` 是对它们的修改，受同样的约束。
