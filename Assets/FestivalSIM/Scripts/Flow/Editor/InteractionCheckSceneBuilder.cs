@@ -24,9 +24,10 @@ namespace FestivalSIM.Flow.EditorTools
         const string TouchCheckType = "FestivalSIM.InteractionCheck.TouchColorCheck, FestivalSIM.InteractionCheck";
         const string BlowCheckType = "FestivalSIM.InteractionCheck.BlowOutCheck, FestivalSIM.InteractionCheck";
 
-        // 模拟器里头的高度（米），桌子和东西按它摆在人前方、手够得着的地方
+        // 模拟器里头在 (0, 1.36, 0)、朝 +z，两只手掌在 (±0.1, 1.31, 0.36)（PlayMode 测试量的）；
+        // 桌面比头低 0.3 米，东西摆在手掌下方一二十厘米，手挪一点就够得着
         const float HeadHeight = 1.36f;
-        const float TableTop = HeadHeight - 0.5f;
+        const float TableTop = HeadHeight - 0.3f;
         const float ItemDepth = 0.38f;
         const int HintFontSize = 36;
         const int BoardFontSize = 30;
@@ -124,7 +125,7 @@ namespace FestivalSIM.Flow.EditorTools
         {
             // 内置圆柱高 2 个单位，缩放 0.08 后高 0.16 米
             GameObject cylinder = PlaceholderContent.CreatePrimitive(PrimitiveType.Cylinder, "Highlight Cylinder", root,
-                new Vector3(0.2f, TableTop + 0.08f, ItemDepth), Vector3.one * 0.08f, material);
+                new Vector3(0.3f, TableTop + 0.08f, ItemDepth), Vector3.one * 0.08f, material);
             cylinder.AddComponent<ProximityHighlight>();
         }
 
