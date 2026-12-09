@@ -8,8 +8,12 @@
     python check_b311.py probe --probe-dir <试跑目录> --scale 2 --output <结果 json>
         COLMAP 试跑的模型概况；变换后的相机中心是不是正好乘了比例；去畸变的目录结构和 JPEG 质量
     python check_b311.py sfm --config b311.json --frames-dir <帧目录> --colmap-dir <建模目录>
-        在建模目录的 text 子目录里挑注册最多的模型；注册比例、各段都在这个模型里、平均重投影误差；
+        在建模目录的 text 子目录里挑注册最多的模型；注册比例、各段都在这个模型里（误差只记录，过滤和平差后再查）；
         结果写 <建模目录>\\sfm_check.json，chosen 是挑中的模型子目录
+    python check_b311.py weak --config b311.json --model <文本模型> --output <名单>
+        列出三维点观测少于 min_image_observations 的帧（位置约束不住），写成 image_deleter 认的名单
+    python check_b311.py refine --config b311.json --frames-dir <帧目录> --model <文本模型> --colmap-dir <建模目录>
+        过滤、平差、去掉弱帧之后：注册比例、各段和全部锚帧都在、平均重投影误差、剩下的帧观测够多；写 refine_check.json
     python check_b311.py align --config b311.json --frames-dir <帧目录> --alignment-dir <数据集>\\alignment
         按 alignment.json 查对齐的判据；再读套过变换的模型（model_text），核对锚帧确实落在原点附近、离地高度对得上
     python check_b311.py dataset --dataset <数据集> --gs-dir <3DGS 工作副本> --expected <注册数>
@@ -214,8 +218,6 @@ def check_sfm(args):
     missing = [segment for segment, counts in per_segment.items() if counts['registered'] == 0]
     if missing:
         problems.append('这些段不在挑中的模型里：' + '、'.join(missing))
-    if summary['mean_reprojection_error'] is None or summary['mean_reprojection_error'] > limits['max_mean_reprojection_error']:
-        problems.append(f'平均重投影误差 {summary["mean_reprojection_error"]} 超过 {limits["max_mean_reprojection_error"]} 像素')
     text = (f'模型 {chosen}：注册 {len(images)}/{len(rows)}（{ratio:.1%}），锚帧 {anchors_in}/48，'
             f'三维点 {summary["points3d"]}，平均重投影误差 {summary["mean_reprojection_error"]} 像素，fx/fy {fx / fy:.4f}')
     print(text)
@@ -308,6 +310,63 @@ def check_dataset(args):
         raise RuntimeError(f'{len(problems)} 个问题')
 
 
+def observation_counts(images):
+    return {image.name: int((image.point3d_ids >= 0).sum()) for image in images.values()}
+
+
+def check_weak(args):
+    with open(args.config, encoding='utf-8') as stream:
+        limit = json.load(stream)['sfm_checks']['min_image_observations']
+    _, images, _ = colmap_model.read_model(args.model)
+    weak = sorted(name for name, count in observation_counts(images).items() if count < limit)
+    with open(args.output, 'w', encoding='utf-8', newline='\n') as stream:
+        stream.write(''.join(name + '\n' for name in weak))
+    print(f'三维点观测少于 {limit} 个的帧 {len(weak)} 张')
+
+
+def check_refine(args):
+    with open(args.config, encoding='utf-8') as stream:
+        limits = json.load(stream)['sfm_checks']
+    rows = load_rows(args.frames_dir)
+    summary = colmap_model.summarize(args.model)
+    _, images, points = colmap_model.read_model(args.model)
+    counts = observation_counts(images)
+    names = set(images)
+    segments = sorted({row['segment'] for row in rows})
+    missing = [segment for segment in segments if not any(row['segment'] == segment and row['file'] in names for row in rows)]
+    anchors = [row['file'] for row in rows if row['kind'] != 'window']
+    anchors_missing = [name for name in anchors if name not in names]
+    errors = np.array([point.error for point in points.values()])
+    ratio = len(images) / len(rows)
+    weak = [name for name, count in counts.items() if count < limits['min_image_observations']]
+    problems = []
+    if ratio < limits['min_registered_ratio']:
+        problems.append(f'可用的帧 {len(images)}/{len(rows)}（{ratio:.1%}）低于 {limits["min_registered_ratio"]:.0%}')
+    if missing:
+        problems.append('这些段一张都不剩：' + '、'.join(missing))
+    if anchors_missing:
+        problems.append('这些锚帧不在模型里：' + '、'.join(anchors_missing))
+    if summary['mean_reprojection_error'] > limits['max_mean_reprojection_error']:
+        problems.append(f'平均重投影误差 {summary["mean_reprojection_error"]} 超过 {limits["max_mean_reprojection_error"]} 像素')
+    if weak:
+        problems.append(f'还有 {len(weak)} 张帧观测少于 {limits["min_image_observations"]} 个')
+    camera = next(iter(summary['cameras'].values()))
+    text = (f'可用 {len(images)}/{len(rows)}（{ratio:.1%}），锚帧 {len(anchors) - len(anchors_missing)}/{len(anchors)}，'
+            f'三维点 {summary["points3d"]}，重投影误差平均 {summary["mean_reprojection_error"]}、中位数 {np.median(errors):.3f}、'
+            f'99 分位 {np.percentile(errors, 99):.3f} 像素，每帧观测中位数 {int(np.median(list(counts.values())))}，'
+            f'fx/fy {camera["params"][0] / camera["params"][1]:.4f}')
+    print(text)
+    result = {'registered': len(images), 'frames': len(rows), 'ratio': round(ratio, 4), 'model': summary,
+              'error_median': round(float(np.median(errors)), 4), 'error_p99': round(float(np.percentile(errors, 99)), 4),
+              'summary': text, 'problems': problems}
+    with open(os.path.join(args.colmap_dir, 'refine_check.json'), 'w', encoding='utf-8') as stream:
+        json.dump(result, stream, ensure_ascii=False, indent=1)
+    if problems:
+        for problem in problems:
+            print('问题：' + problem)
+        raise RuntimeError(f'{len(problems)} 个问题')
+
+
 def main():
     parser = argparse.ArgumentParser(description='检查 B311 流程的产物')
     sub = parser.add_subparsers(dest='command', required=True)
@@ -323,6 +382,15 @@ def main():
     sfm.add_argument('--config', required=True)
     sfm.add_argument('--frames-dir', required=True)
     sfm.add_argument('--colmap-dir', required=True)
+    weak = sub.add_parser('weak')
+    weak.add_argument('--config', required=True)
+    weak.add_argument('--model', required=True)
+    weak.add_argument('--output', required=True)
+    refine = sub.add_parser('refine')
+    refine.add_argument('--config', required=True)
+    refine.add_argument('--frames-dir', required=True)
+    refine.add_argument('--model', required=True)
+    refine.add_argument('--colmap-dir', required=True)
     align = sub.add_parser('align')
     align.add_argument('--config', required=True)
     align.add_argument('--frames-dir', required=True)
@@ -338,6 +406,10 @@ def main():
         check_probe(args)
     elif args.command == 'sfm':
         check_sfm(args)
+    elif args.command == 'weak':
+        check_weak(args)
+    elif args.command == 'refine':
+        check_refine(args)
     elif args.command == 'align':
         check_align(args)
     else:

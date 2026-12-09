@@ -1,12 +1,13 @@
 ﻿# 跑 B311 重建流程的一步；每步按退出码、预期产物和结束标记判断成败
-# 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm|align|candidates> [-Workers N] [-Mapper global|incremental] [-Force]
+# 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm|refine|align|candidates> [-Workers N] [-Mapper global|incremental] [-Force]
 # frames：从原片抽帧到 data\b311\frames，检查，按 3DGS 的载入方式量内存；前后核对原片没被改动
 # sfm：COLMAP 提特征、配对（同段相邻、画面相似、锚帧两两）、建模到 data\b311\colmap，检查注册情况；前后核对帧没被改动
+# refine：去掉误差大的三维点、整体平差，再去掉三维点观测太少（位置约束不住）的帧，到 data\b311\colmap\refined，检查误差
 # align：算到世界坐标的变换，套到模型上，去畸变到 data\b311\dataset，另存缩小一半的 images_2，检查对齐和 3DGS 读得进
 # candidates：参考视角候选的打分和缩略图，到 data\refs\b311\candidates
 # -Force：输出已存在时删掉重跑；-Mapper：建模用全局（默认）还是增量
 param(
-    [Parameter(Mandatory)][ValidateSet('frames', 'sfm', 'align', 'candidates')][string]$Step,
+    [Parameter(Mandatory)][ValidateSet('frames', 'sfm', 'refine', 'align', 'candidates')][string]$Step,
     [int]$Workers = 6,
     [ValidateSet('global', 'incremental')][string]$Mapper = 'global',
     [switch]$Force
@@ -24,6 +25,8 @@ $B311Root = Join-Path $SceneDataRoot 'data\b311'
 $FramesDir = Join-Path $B311Root 'frames'
 $GsDir = Join-Path $SceneWorkDir 'gaussian-splatting'
 $ColmapDir = Join-Path $B311Root 'colmap'
+$RefinedModel = Join-Path $ColmapDir 'refined'
+$RefinedText = Join-Path $ColmapDir 'text_refined'
 $DatasetDir = Join-Path $B311Root 'dataset'
 $AlignmentDir = Join-Path $DatasetDir 'alignment'
 $RefRoot = Join-Path $SceneDataRoot 'data\refs'
@@ -166,24 +169,62 @@ function Get-SfmCheck {
     return Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 
-function Invoke-Align {
+function Invoke-Refine {
     $sfm = Get-SfmCheck
+    $filtered = Join-Path $ColmapDir 'filtered'
+    $adjusted = Join-Path $ColmapDir 'adjusted'
+    $adjustedText = Join-Path $ColmapDir 'text_adjusted'
+    $weakList = Join-Path $ColmapDir 'weak_images.txt'
+    foreach ($path in @($filtered, $adjusted, $adjustedText, $RefinedModel, $RefinedText)) {
+        New-StepOutput -Path $path -Root $ColmapDir -Force:$Force | Out-Null
+    }
+
+    Invoke-SceneStep -Script $ScriptName -Step 'refine-filter' -Action {
+        # 默认的门槛：重投影误差超过 4 像素、三角化夹角小于 1.5 度的点去掉
+        Invoke-Colmap -Name 'refine-filter' -ArgumentList @(
+            'point_filtering', '--input_path', (Join-Path $ColmapDir ('sparse\' + $sfm.chosen)), '--output_path', $filtered)
+    }
+    Invoke-SceneStep -Script $ScriptName -Step 'refine-adjust' -Action {
+        Invoke-Colmap -Name 'refine-adjust' -ArgumentList @('bundle_adjuster', '--input_path', $filtered, '--output_path', $adjusted)
+        Invoke-Native -FilePath $SceneColmapExe -ArgumentList @(
+            'model_converter', '--input_path', $adjusted, '--output_path', $adjustedText, '--output_type', 'TXT')
+    }
+    Invoke-SceneStep -Script $ScriptName -Step 'refine-weak' -Action {
+        Invoke-Native -FilePath $ScenePython -ArgumentList @(
+            (Join-Path $PSScriptRoot 'check_b311.py'), 'weak', '--config', $Config, '--model', $adjustedText, '--output', $weakList)
+        Invoke-Colmap -Name 'refine-weak' -ArgumentList @(
+            'image_deleter', '--input_path', $adjusted, '--output_path', $RefinedModel, '--image_names_path', $weakList)
+        Invoke-Native -FilePath $SceneColmapExe -ArgumentList @(
+            'model_converter', '--input_path', $RefinedModel, '--output_path', $RefinedText, '--output_type', 'TXT')
+        '去掉 {0} 张' -f @(Get-Content -LiteralPath $weakList).Count
+    }
+    Invoke-SceneStep -Script $ScriptName -Step 'refine-check' -Action {
+        Invoke-Native -FilePath $ScenePython -ArgumentList @(
+            (Join-Path $PSScriptRoot 'check_b311.py'), 'refine', '--config', $Config, '--frames-dir', $FramesDir,
+            '--model', $RefinedText, '--colmap-dir', $ColmapDir)
+        (Get-Content -LiteralPath (Join-Path $ColmapDir 'refine_check.json') -Raw -Encoding UTF8 | ConvertFrom-Json).summary
+    }
+}
+
+function Invoke-Align {
+    $refinePath = Join-Path $ColmapDir 'refine_check.json'
+    Assert-Exists -Paths @($refinePath) -Hint '；先跑 -Step refine'
+    $refined = Get-Content -LiteralPath $refinePath -Raw -Encoding UTF8 | ConvertFrom-Json
     $before = Get-DirSnapshot -Path $FramesDir
     $dir = New-StepOutput -Path $DatasetDir -Root $B311Root -Force:$Force
     New-Item -ItemType Directory -Path $AlignmentDir | Out-Null
-    $model = Join-Path $ColmapDir ('sparse\' + $sfm.chosen)
     $aligned = Join-Path $AlignmentDir 'model'
 
     Invoke-SceneStep -Script $ScriptName -Step 'align-compute' -Action {
         Invoke-Native -FilePath $ScenePython -LogPath (Join-Path $SceneLogsDir 'run_b311-align.log') -ArgumentList @(
             (Join-Path $PSScriptRoot 'align_world.py'), 'align', '--config', $Config, '--frames-dir', $FramesDir,
-            '--model', (Join-Path $ColmapDir ('text\' + $sfm.chosen)), '--out-dir', $AlignmentDir)
+            '--model', $RefinedText, '--out-dir', $AlignmentDir)
         (Get-Content -LiteralPath (Join-Path $AlignmentDir 'alignment.json') -Raw -Encoding UTF8 | ConvertFrom-Json).scale
     }
     Invoke-SceneStep -Script $ScriptName -Step 'align-transform' -Action {
         New-Item -ItemType Directory -Path $aligned | Out-Null
         Invoke-Colmap -Name 'align-transform' -ArgumentList @(
-            'model_transformer', '--input_path', $model, '--output_path', $aligned,
+            'model_transformer', '--input_path', $RefinedModel, '--output_path', $aligned,
             '--transform_path', (Join-Path $AlignmentDir 'sim3.txt'))
         $text = Join-Path $AlignmentDir 'model_text'
         New-Item -ItemType Directory -Path $text | Out-Null
@@ -213,7 +254,7 @@ function Invoke-Align {
             (Join-Path $PSScriptRoot 'check_b311.py'), 'align', '--config', $Config, '--frames-dir', $FramesDir,
             '--alignment-dir', $AlignmentDir)
         Invoke-Python -WorkDir $GsDir -ArgumentList @(
-            (Join-Path $PSScriptRoot 'check_b311.py'), 'dataset', '--dataset', $dir, '--gs-dir', $GsDir, '--expected', "$($sfm.registered)")
+            (Join-Path $PSScriptRoot 'check_b311.py'), 'dataset', '--dataset', $dir, '--gs-dir', $GsDir, '--expected', "$($refined.registered)")
         if ((Get-DirSnapshot -Path $FramesDir) -ne $before) {
             throw '帧目录在对齐前后不一样'
         }
@@ -235,6 +276,7 @@ function Invoke-Candidates {
 switch ($Step) {
     'frames' { Invoke-ExtractFrames }
     'sfm' { Invoke-Sfm }
+    'refine' { Invoke-Refine }
     'align' { Invoke-Align }
     'candidates' { Invoke-Candidates }
 }

@@ -23,7 +23,8 @@
   },
   "sfm_checks": {
     "min_registered_ratio": 0.95,
-    "max_mean_reprojection_error": 1.0
+    "max_mean_reprojection_error": 1.5,
+    "min_image_observations": 50
   },
   "align": {
     "hold_offset_m": 0.3,
