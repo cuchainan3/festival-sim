@@ -7,8 +7,7 @@
   "window_seconds": 1.0,
   "vr_station": {
     "segments": ["0635", "0636", "0637"],
-    "window_seconds": 0.5,
-    "camera_radius_m": 0.7
+    "window_seconds": 0.5
   },
   "sharpness_width": 960,
   "jpeg_quality": 95,
@@ -32,9 +31,8 @@
     "max_up_floor_angle_deg": 2.0,
     "max_right_tilt_p90_deg": 1.0,
     "anchor_height_range_m": [1.0, 1.7],
-    "max_circle_scale_spread": 0.10,
     "expected_anchor_height_m": [1.1, 1.5],
-    "expected_desk_height_m": 0.75,
+    "desk_height_m": 0.75,
     "side_evidence_tolerance": 0.15
   },
   "candidates": {

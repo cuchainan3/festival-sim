@@ -247,16 +247,11 @@ def check_align(args):
     heights = record['anchor_height_m']
     if heights['min'] < low or heights['max'] > high:
         problems.append(f'锚帧相机离地 {heights["min"]}～{heights["max"]} 米，不在 {low}～{high} 米')
-    if record['scale_source']['spread'] > limits['max_circle_scale_spread']:
-        problems.append(f'三圈算出的比例相差 {record["scale_source"]["spread"]:.1%}')
     tolerance = limits['side_evidence_tolerance']
     expected_low, expected_high = limits['expected_anchor_height_m']
     median_height = record['side_evidence']['anchor_height_median_m']
     if not expected_low * (1 - tolerance) <= median_height <= expected_high * (1 + tolerance):
         problems.append(f'旁证：锚帧离地中位数 {median_height} 米，和推断的 {expected_low}～{expected_high} 米相差超过 {tolerance:.0%}')
-    desk = record['side_evidence']['desk_layer_m']
-    if desk is not None and abs(desk / limits['expected_desk_height_m'] - 1) > tolerance:
-        problems.append(f'旁证：桌面一层在 {desk} 米，和推断的 {limits["expected_desk_height_m"]} 米相差超过 {tolerance:.0%}')
 
     # 套过变换的模型里，锚帧应当在记号前方持机偏移处、离地高度和算的一样；核对 COLMAP 按预想的方式套了变换
     rows = load_rows(args.frames_dir)
@@ -269,8 +264,9 @@ def check_align(args):
     if offset > 0.05:
         problems.append(f'套过变换的模型里锚帧中位数在 {np.round(median, 3).tolist()}，应在 {expected.tolist()} 附近（差 {offset:.3f} 米）')
     summary = (f'比例 {record["scale"]:.5f}，地面夹角 {record["up_floor_angle_deg"]} 度，右方倾斜 90 分位 {record["right_tilt_deg"]["p90"]} 度，'
-               f'锚帧离地 {heights["min"]}～{heights["max"]} 米（中位数 {median_height}），三圈比例相差 {record["scale_source"]["spread"]:.1%}，'
-               f'桌面一层 {desk} 米，套用后锚帧偏差 {offset:.3f} 米')
+               f'锚帧离地 {heights["min"]}～{heights["max"]} 米（中位数 {median_height}），'
+               f'桌面层 {record["scale_source"]["desk_layer_points"]} 个点、高度是锚帧的 {record["scale_source"]["desk_to_anchor_height_ratio"]}，'
+               f'套用后锚帧偏差 {offset:.3f} 米')
     print(summary)
     with open(os.path.join(args.alignment_dir, 'align_check.json'), 'w', encoding='utf-8') as stream:
         json.dump({'summary': summary, 'anchor_median_after_transform': np.round(median, 4).tolist(), 'problems': problems},

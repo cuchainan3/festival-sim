@@ -1,6 +1,7 @@
 """把 COLMAP 模型摆进 B311 教室的世界坐标：算相似变换，写 COLMAP 的变换文件、alignment.json 和俯视图
 
 世界坐标（大规划第 8 节）：单位米，地面高度 0，原点是地上的记号，前方是站在记号上对着的标志物。
+比例按地面和相机之间最密的那层（课桌桌面）离地 0.75 米算（用户 2026-12-09 定按常见尺寸估）。
 训练数据里的轴是 x 右、y 下、z 前（导入 Unity 时插件把 y 取反，得到 +Y 朝上、+Z 朝前、+X 朝右）。
 
 用法：
@@ -21,8 +22,6 @@ import numpy as np
 
 import colmap_model
 
-# 拟圆时，离圆周不超过半径的这个比例算作圆上的点；走进走出圈的点、锚帧落在圈里，被排除
-CIRCLE_INLIER_FRACTION = 0.08
 # 找地面时，平滑后的高度直方图从下往上第一次超过最高值的这个比例的那一层是地面
 FLOOR_DENSITY_FRACTION = 0.2
 
@@ -63,13 +62,15 @@ def mean_direction(vectors):
 
 
 def find_floor(point_heights, camera_heights):
-    # 低于全部相机的点里，从下往上第一个够密的层是地面；在它附近取高度的中位数
-    below = point_heights[point_heights < camera_heights.min()]
+    # 低于绝大多数相机的点里，从下往上第一个够密的层是地面；在它附近取高度的中位数
+    # 不用最低的那个相机：个别摆错位置的相机会低到地面以下，把搜索范围带到只有离群点的地方
+    cut = np.percentile(camera_heights, 10)
+    below = point_heights[point_heights < cut]
     if below.size < 100:
         raise RuntimeError(f'低于相机的三维点只有 {below.size} 个，找不到地面')
     low = np.percentile(below, 0.5)
     width = (np.median(camera_heights) - low) / 150
-    bins = np.arange(low, camera_heights.min() + width, width)
+    bins = np.arange(low, cut + width, width)
     counts, edges = np.histogram(below, bins=bins)
     smooth = np.convolve(counts, np.array([1, 2, 3, 2, 1]) / 9, mode='same')
     first = int(np.argmax(smooth >= FLOOR_DENSITY_FRACTION * smooth.max()))
@@ -87,43 +88,20 @@ def plane_normal(points):
     return vt[-1]
 
 
-def circle_through(a, b, c):
-    # 三点定圆；共线时返回 None
-    matrix = np.array([[b[0] - a[0], b[1] - a[1]], [c[0] - a[0], c[1] - a[1]]]) * 2
-    if abs(np.linalg.det(matrix)) < 1e-12:
-        return None
-    rhs = np.array([b @ b - a @ a, c @ c - a @ a])
-    centre = np.linalg.solve(matrix, rhs)
-    return centre, float(np.linalg.norm(a - centre))
-
-
-def fit_circle(points, rng, iterations=2000):
-    # 随机抽三点定圆，取圆周附近点最多的那个，再在这些点上做最小二乘
-    # 容差按圆的半径取比例，所以要排除比点群大得多的圆：近乎共线的三点定出的大圆会把所有点都算进去
-    spread = float(np.max(np.linalg.norm(points - np.median(points, axis=0), axis=1)))
-    best = None
-    for _ in range(iterations):
-        sample = points[rng.choice(len(points), 3, replace=False)]
-        circle = circle_through(*sample)
-        if circle is None:
-            continue
-        centre, radius = circle
-        if radius > 1.5 * spread:
-            continue
-        inliers = np.abs(np.linalg.norm(points - centre, axis=1) - radius) <= CIRCLE_INLIER_FRACTION * radius
-        if best is None or inliers.sum() > best.sum():
-            best = inliers
-    if best is None or best.sum() < 6:
-        raise RuntimeError('拟不出圆：圆周附近的点太少')
-    chosen = points[best]
-    # 代数拟合：x² + y² = 2ax + 2by + c
-    design = np.column_stack([2 * chosen[:, 0], 2 * chosen[:, 1], np.ones(len(chosen))])
-    a, b, c = np.linalg.lstsq(design, (chosen ** 2).sum(axis=1), rcond=None)[0]
-    centre = np.array([a, b])
-    radius = float(np.sqrt(c + a * a + b * b))
-    residual = np.linalg.norm(chosen - centre, axis=1) - radius
-    return {'centre': centre, 'radius': radius, 'inlier_ratio': float(best.mean()),
-            'rms_fraction': float(np.sqrt(np.mean(residual ** 2)) / radius)}
+def find_desk(heights, camera_height):
+    """heights：三维点离地的高度；camera_height：锚帧相机离地的高度（同一单位）。
+    在相机高度的 0.45～0.85 倍之间找最密的一层，当作课桌桌面；避开沙发座面（约 0.45 米）和显示器顶"""
+    low, high = 0.45 * camera_height, 0.85 * camera_height
+    inside = heights[(heights > low) & (heights < high)]
+    if inside.size < 100:
+        raise RuntimeError('地面和相机之间找不到桌面一层')
+    width = camera_height / 150
+    counts, edges = np.histogram(inside, bins=np.arange(low, high + width, width))
+    smooth = np.convolve(counts, np.array([1, 2, 3, 2, 1]) / 9, mode='same')
+    peak = int(np.argmax(smooth))
+    centre = (edges[peak] + edges[peak + 1]) / 2
+    band = np.abs(heights - centre) <= 2 * width
+    return float(np.median(heights[band])), int(band.sum())
 
 
 def rotation_to_quaternion(rotation):
@@ -140,7 +118,7 @@ def angle_deg(a, b):
     return float(np.degrees(np.arccos(np.clip(unit(a) @ unit(b), -1, 1))))
 
 
-def compute_alignment(cameras, points, rows, config, rng):
+def compute_alignment(cameras, points, rows, config):
     """cameras：帧名 → 位置和三条轴（COLMAP 坐标）；points：三维点 N×3；rows：frames.csv 的行。
     返回 (比例, 旋转, 平移, 记录)，新坐标 = 比例 × 旋转 × 旧坐标 + 平移"""
     kind_of = {row['file']: row['kind'] for row in rows}
@@ -173,21 +151,13 @@ def compute_alignment(cameras, points, rows, config, rng):
     if np.linalg.det(rotation) <= 0:
         raise MirrorError('对齐旋转的行列式不为正')
 
-    # 比例：VR 站位每段的相机位置投到水平面拟圆
-    station = config['vr_station']
-    right_axis = rotation[0]
-    circles = {}
-    for segment in station['segments']:
-        members = [name for name in names if segment_of[name] == segment]
-        if len(members) < 10:
-            raise RuntimeError(f'VR 站位的段 {segment} 只注册了 {len(members)} 张')
-        flat = np.array([[cameras[name]['center'] @ right_axis, cameras[name]['center'] @ forward] for name in members])
-        circles[segment] = fit_circle(flat, rng)
-    radii = np.array([circle['radius'] for circle in circles.values()])
-    scale = station['camera_radius_m'] / float(np.median(radii))
+    # 比例：课桌桌面离地按常见的 0.75 米；桌面层在锚帧相机高度以下找
+    anchor_centres = np.array([cameras[name]['center'] for name in anchors])
+    anchor_height_model = float(np.median(anchor_centres @ up) - floor)
+    desk_model, desk_points = find_desk(points @ up - floor, anchor_height_model)
+    scale = config['align']['desk_height_m'] / desk_model
 
     # 原点：锚帧相机位置的中位数落到地面，再沿前方往回退持机偏移
-    anchor_centres = np.array([cameras[name]['center'] for name in anchors])
     # 中位数在对齐后的三条轴上逐轴取，和套过变换后在世界坐标里取的一致
     median_centre = rotation.T @ np.median(anchor_centres @ rotation.T, axis=0)
     on_floor = median_centre - (median_centre @ up - floor) * up
@@ -206,14 +176,6 @@ def compute_alignment(cameras, points, rows, config, rng):
         ends = {kind_of[name]: to_world(cameras[name]['center']) for name in anchors if segment_of[name] == segment}
         if 'start' in ends and 'end' in ends:
             drift[segment] = round(float(np.linalg.norm(ends['start'] - ends['end'])), 3)
-    heights_above_floor = -to_world(points)[:, 1]
-    desk = heights_above_floor[(heights_above_floor > 0.5) & (heights_above_floor < 1.0)]
-    desk_peak = None
-    if desk.size > 50:
-        counts, edges = np.histogram(desk, bins=np.arange(0.5, 1.0001, 0.02))
-        top = int(np.argmax(counts))
-        desk_peak = round(float((edges[top] + edges[top + 1]) / 2), 3)
-    scales = {segment: round(station['camera_radius_m'] / circle['radius'], 6) for segment, circle in circles.items()}
     record = {
         'scale': scale,
         'rotation': rotation.tolist(),
@@ -229,11 +191,9 @@ def compute_alignment(cameras, points, rows, config, rng):
                             'max': round(float(np.max(np.linalg.norm(flat_anchor - np.median(flat_anchor, axis=0), axis=1))), 3)},
         'anchor_forward_spread_deg': {'median': round(float(np.median(forward_spread)), 2), 'max': round(float(np.max(forward_spread)), 2)},
         'segment_start_end_distance_m': drift,
-        'scale_source': {'camera_radius_m': station['camera_radius_m'], 'per_segment': scales,
-                         'spread': round(float(radii.max() / radii.min() - 1), 4),
-                         'circles': {segment: {'radius_m': round(circle['radius'] * scale, 3), 'inlier_ratio': round(circle['inlier_ratio'], 3),
-                                               'rms_fraction': round(circle['rms_fraction'], 4)} for segment, circle in circles.items()}},
-        'side_evidence': {'anchor_height_median_m': round(float(np.median(anchor_heights)), 3), 'desk_layer_m': desk_peak},
+        'scale_source': {'method': '地面和相机之间最密的一层（课桌桌面）离地按常见尺寸算', 'desk_height_m': config['align']['desk_height_m'],
+                         'desk_layer_points': desk_points, 'desk_to_anchor_height_ratio': round(desk_model / anchor_height_model, 4)},
+        'side_evidence': {'anchor_height_median_m': round(float(np.median(anchor_heights)), 3)},
         'origin': {'method': '锚帧相机位置的中位数落到地面，沿前方往回退持机偏移', 'hold_offset_m': config['align']['hold_offset_m'],
                    'error_bound_m': config['align']['origin_error_bound_m']},
     }
@@ -293,8 +253,7 @@ def run_align(args):
     _, images, points3d = colmap_model.read_model(args.model)
     cameras = camera_axes(images)
     points = np.array([point.xyz for point in points3d.values()])
-    rng = np.random.default_rng(0)
-    scale, rotation, translation, record = compute_alignment(cameras, points, rows, config, rng)
+    scale, rotation, translation, record = compute_alignment(cameras, points, rows, config)
     quaternion = rotation_to_quaternion(rotation)
     os.makedirs(args.out_dir, exist_ok=True)
     values = [scale, *quaternion, *translation]
@@ -326,6 +285,7 @@ def synthetic_scene(rng, noise):
 
     points = [layer(6000, (-4, 4), (-3, 6), 0.0),                        # 地面
               layer(4000, (-3, 3), (1, 5), -0.75),                       # 桌面一层
+              layer(1500, (-3, 3), (-2.5, 0.5), -0.45),                  # 沙发座面，比桌面稀
               layer(3000, (-4, 4), (-3, 6), -3.0)]                      # 天花板
     for x in (-4.0, 4.0):
         points.append(np.column_stack([np.full(3000, x), rng.uniform(-3, 0, 3000), rng.uniform(-3, 6, 3000)]))
@@ -368,6 +328,10 @@ def synthetic_scene(rng, noise):
                 add(segment, 'window', step + 1, np.array([position[0], -eye - 0.2 * np.sin(step), position[1]]),
                     rng.uniform(0, 2 * np.pi), np.radians(rng.uniform(-10, 10)))
         add(segment, 'end', 99, np.array([0.0, -eye, 0.3]), 0.0, 0.0)
+    if noise:
+        # 几个摆错位置、落到地面以下的相机，找地面时不能被它们带偏
+        for index in range(3):
+            add('0001', 'window', 50 + index, np.array([rng.uniform(-2, 2), 0.3, rng.uniform(0, 4)]), 0.0, 0.0)
     return points, cameras, rows
 
 
@@ -392,8 +356,7 @@ def random_rotation(rng):
 
 
 def self_test():
-    config = {'vr_station': {'segments': ['0010', '0011', '0012'], 'camera_radius_m': 0.7},
-              'align': {'hold_offset_m': 0.3, 'origin_error_bound_m': 0.15}}
+    config = {'align': {'hold_offset_m': 0.3, 'origin_error_bound_m': 0.15, 'desk_height_m': 0.75}}
     rng = np.random.default_rng(42)
     true_rotation = random_rotation(rng)
     true_scale = 3.7
@@ -402,19 +365,19 @@ def self_test():
     for label, noise, limits in (('干净', False, (0.1, 0.001, 0.01)), ('噪声和离群点', True, (1.0, 0.02, 0.05))):
         points, cameras, rows = synthetic_scene(np.random.default_rng(7), noise)
         moved_points, moved_cameras = scramble(points, cameras, true_rotation, true_scale, true_translation, False)
-        scale, rotation, translation, record = compute_alignment(moved_cameras, moved_points, rows, config, np.random.default_rng(0))
+        scale, rotation, translation, record = compute_alignment(moved_cameras, moved_points, rows, config)
         rotation_error = angle_deg_of_rotation(rotation @ true_rotation)
         scale_error = abs(scale * true_scale - 1)
         origin_world = scale * rotation @ (true_translation) + translation
         origin_error = float(np.linalg.norm(origin_world))
         print(f'{label}：旋转误差 {rotation_error:.4f} 度，比例误差 {scale_error:.4%}，原点误差 {origin_error * 100:.2f} 厘米，'
-              f'地面夹角 {record["up_floor_angle_deg"]} 度，三圈比例相差 {record["scale_source"]["spread"]:.2%}')
+              f'地面夹角 {record["up_floor_angle_deg"]} 度，桌面层 {record["scale_source"]["desk_layer_points"]} 个点')
         if rotation_error > limits[0] or scale_error > limits[1] or origin_error > limits[2]:
             failures.append(label)
     points, cameras, rows = synthetic_scene(np.random.default_rng(7), False)
     moved_points, moved_cameras = scramble(points, cameras, true_rotation, true_scale, true_translation, True)
     try:
-        compute_alignment(moved_cameras, moved_points, rows, config, np.random.default_rng(0))
+        compute_alignment(moved_cameras, moved_points, rows, config)
         print('镜像：没有报错')
         failures.append('镜像')
     except MirrorError as error:
