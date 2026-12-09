@@ -20,10 +20,34 @@ namespace FestivalSIM.Interaction.Toolkit
 
         public HandPart Part => _part;
 
+        /// <summary>
+        /// 这个部位对应的 XR Hands 关节，碰撞体跟着它走
+        /// </summary>
+        public XRHandJointID Joint => JointOf(_part);
+
         internal void Configure(Handedness hand, HandPart part)
         {
             _hand = hand;
             _part = part;
+        }
+
+        static XRHandJointID JointOf(HandPart part)
+        {
+            switch (part)
+            {
+                case HandPart.ThumbTip:
+                    return XRHandJointID.ThumbTip;
+                case HandPart.IndexTip:
+                    return XRHandJointID.IndexTip;
+                case HandPart.MiddleTip:
+                    return XRHandJointID.MiddleTip;
+                case HandPart.RingTip:
+                    return XRHandJointID.RingTip;
+                case HandPart.LittleTip:
+                    return XRHandJointID.LittleTip;
+                default:
+                    return XRHandJointID.Palm;
+            }
         }
     }
 }

@@ -37,7 +37,6 @@ namespace FestivalSIM.Interaction.Toolkit
 
         readonly List<HandContact> _contacts = new List<HandContact>();
         readonly List<Rigidbody> _bodies = new List<Rigidbody>();
-        readonly List<XRHandJointID> _joints = new List<XRHandJointID>();
 
         /// <summary>
         /// 建出来的碰撞体，左手六个在前、右手六个在后
@@ -64,7 +63,7 @@ namespace FestivalSIM.Interaction.Toolkit
                 {
                     // 运动学刚体用 MovePosition，这一次物理步里到位，按新位置判断进出触发器
                     Vector3 target = ParkingPosition;
-                    if (hands != null && hands.TryGetJointPose(_contacts[i].Hand, _joints[i], out Pose pose))
+                    if (hands != null && hands.TryGetJointPose(_contacts[i].Hand, _contacts[i].Joint, out Pose pose))
                     {
                         target = pose.position;
                     }
@@ -103,26 +102,6 @@ namespace FestivalSIM.Interaction.Toolkit
 
             _contacts.Add(contact);
             _bodies.Add(body);
-            _joints.Add(JointOf(part));
-        }
-
-        static XRHandJointID JointOf(HandPart part)
-        {
-            switch (part)
-            {
-                case HandPart.ThumbTip:
-                    return XRHandJointID.ThumbTip;
-                case HandPart.IndexTip:
-                    return XRHandJointID.IndexTip;
-                case HandPart.MiddleTip:
-                    return XRHandJointID.MiddleTip;
-                case HandPart.RingTip:
-                    return XRHandJointID.RingTip;
-                case HandPart.LittleTip:
-                    return XRHandJointID.LittleTip;
-                default:
-                    return XRHandJointID.Palm;
-            }
         }
     }
 }
