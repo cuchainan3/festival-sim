@@ -49,79 +49,6 @@ $ReviewFrames = @(0, 15, 30, 45, 90)
 $env:PYTHONUNBUFFERED = '1'
 $env:TQDM_MININTERVAL = '30'
 
-function New-StepOutput {
-    # 建一步的输出目录；只删 Root 下的目录，防止路径算错时删到别处
-    # 已存在时要 -Force 才删；-Replace 用于复核目录这类拷贝出来的目录，总是重建
-    param(
-        [Parameter(Mandatory)][string]$Path,
-        [Parameter(Mandatory)][string]$Root,
-        [switch]$Replace
-    )
-    $full = [IO.Path]::GetFullPath($Path)
-    $rootFull = [IO.Path]::GetFullPath($Root).TrimEnd('\') + '\'
-    if (-not $full.StartsWith($rootFull, [StringComparison]::OrdinalIgnoreCase)) {
-        throw "拒绝使用 $rootFull 以外的路径：$full"
-    }
-    if (Test-Path -LiteralPath $full) {
-        if (-not ($Force -or $Replace)) {
-            throw "输出已存在：$full；要重跑请加 -Force"
-        }
-        Remove-Item -LiteralPath $full -Recurse -Force
-    }
-    New-Item -ItemType Directory -Path $full | Out-Null
-    return $full
-}
-
-function Get-GpuMemoryUsed {
-    return [int](Get-NativeOutput -FilePath 'nvidia-smi.exe' -ArgumentList @('--query-gpu=memory.used', '--format=csv,noheader,nounits') | Select-Object -First 1)
-}
-
-function Invoke-WithGpuSampling {
-    # 运行期间在后台作业里每秒查一次整卡显存，追加到文件，结束后取最大值；整卡的数包括桌面和别的程序
-    # 不用 nvidia-smi 自己的 -lms -f 循环：它把输出攒在缓冲里，被结束时一行也没写进文件
-    param(
-        [Parameter(Mandatory)][string]$SampleFile,
-        [Parameter(Mandatory)][scriptblock]$Action
-    )
-    $before = Get-GpuMemoryUsed
-    Set-Content -LiteralPath $SampleFile -Value @() -Encoding Ascii
-    $smi = (Get-Command nvidia-smi.exe).Source
-    $sampler = Start-Job -ArgumentList $smi, $SampleFile -ScriptBlock {
-        param($Smi, $File)
-        while ($true) {
-            $value = & $Smi --query-gpu=memory.used --format=csv,noheader,nounits | Select-Object -First 1
-            Add-Content -LiteralPath $File -Value $value -Encoding Ascii
-            Start-Sleep -Seconds 1
-        }
-    }
-    try {
-        & $Action
-    }
-    finally {
-        Stop-Job -Job $sampler
-        Remove-Job -Job $sampler -Force
-    }
-    $samples = @(Get-Content -LiteralPath $SampleFile | Where-Object { $_ -match '^\s*\d+\s*$' } | ForEach-Object { [int]$_ })
-    $peak = $samples | Measure-Object -Maximum
-    return ('整卡显存峰值 {0} MB，训练前 {1} MB，{2} 个采样' -f $peak.Maximum, $before, $samples.Count)
-}
-
-function Invoke-Python {
-    # 在某份工作副本目录里运行 Python，输出另存日志时给 LogPath
-    param(
-        [Parameter(Mandatory)][string]$WorkDir,
-        [Parameter(Mandatory)][string[]]$ArgumentList,
-        [string]$LogPath
-    )
-    Push-Location $WorkDir
-    try {
-        Invoke-Native -FilePath $ScenePython -ArgumentList $ArgumentList -LogPath $LogPath
-    }
-    finally {
-        Pop-Location
-    }
-}
-
 function Invoke-CheckFlower {
     param([Parameter(Mandatory)][string[]]$ArgumentList)
     Invoke-Native -FilePath $ScenePython -ArgumentList (@((Join-Path $PSScriptRoot 'check_flower.py')) + $ArgumentList)
@@ -132,17 +59,8 @@ function Test-DataUnchanged {
     Invoke-Native -FilePath $ScenePython -ArgumentList @((Join-Path $PSScriptRoot 'fetch_data.py'), '--verify')
 }
 
-function Assert-Exists {
-    param([Parameter(Mandatory)][string[]]$Paths, [string]$Hint = '')
-    foreach ($path in $Paths) {
-        if (-not (Test-Path -LiteralPath $path)) {
-            throw "缺少：$path$Hint"
-        }
-    }
-}
-
 function Invoke-Train3dgs {
-    $model = New-StepOutput -Path (Join-Path $OutputRoot "3dgs\$RunName") -Root $OutputRoot
+    $model = New-StepOutput -Path (Join-Path $OutputRoot "3dgs\$RunName") -Root $OutputRoot -Force:$Force
     $log = Join-Path $SceneLogsDir "run_flower-3dgs-$RunName.log"
     $samples = Join-Path $SceneLogsDir "run_flower-3dgs-$RunName-gpu.csv"
 
@@ -178,7 +96,7 @@ function Invoke-RefView {
     $log = Join-Path $SceneLogsDir 'run_flower-ref.log'
     Invoke-SceneStep -Script $ScriptName -Step 'make-ref-view' -Action {
         Assert-Exists -Paths @($BaseCheckpoint) -Hint '；先跑 -Step 3dgs'
-        $dir = New-StepOutput -Path $RefDir -Root $RefRoot
+        $dir = New-StepOutput -Path $RefDir -Root $RefRoot -Force:$Force
         Invoke-Python -WorkDir $RegsDir -LogPath $log -ArgumentList @(
             (Join-Path $PSScriptRoot 'make_ref_view.py'), '--regs-dir', $RegsDir, '--source', $FlowerData,
             '--checkpoint', $BaseCheckpoint, '--style', $StyleImage, '--ref-dir', $dir)
@@ -199,7 +117,7 @@ function Invoke-RefView {
 
 function Invoke-Stylize {
     Assert-Exists -Paths @($BaseCheckpoint, (Join-Path $RefDir 'ref_view.pth'), $RefImage) -Hint '；先跑 -Step 3dgs 和 -Step ref'
-    $model = New-StepOutput -Path (Join-Path $OutputRoot "regs\$RunName") -Root $OutputRoot
+    $model = New-StepOutput -Path (Join-Path $OutputRoot "regs\$RunName") -Root $OutputRoot -Force:$Force
     $log = Join-Path $SceneLogsDir "run_flower-regs-$RunName.log"
     $samples = Join-Path $SceneLogsDir "run_flower-regs-$RunName-gpu.csv"
 

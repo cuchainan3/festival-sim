@@ -24,6 +24,8 @@ import sys
 
 import numpy as np
 
+from image_metrics import correlation, edge_map, normalized_edges
+
 SPIRAL_FRAMES = 120
 # ReGS 的 utils/camera_utils.py 把训练相机写死为原图的 1/4
 RESOLUTION_DIVISOR = 4
@@ -55,28 +57,10 @@ def parse_args():
     return args
 
 
-def edge_map(cv2, bgr):
-    # 灰度的 Sobel 梯度幅值再模糊一下：风格化改了颜色，但花瓣和叶子的轮廓还在原处
-    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
-    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
-    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
-    return cv2.GaussianBlur(np.sqrt(gx * gx + gy * gy), (0, 0), 2.0)
-
-
-def correlation(a, b):
-    a = a - a.mean()
-    b = b - b.mean()
-    return float((a * b).sum() / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12))
-
-
 def to_bgr(image):
     # 和 torchvision.utils.save_image 一样的取整：乘 255 加 0.5 再截断
     array = image.clamp(0, 1).mul(255).add(0.5).clamp(0, 255).byte().permute(1, 2, 0).cpu().numpy()
     return np.ascontiguousarray(array[..., ::-1])
-
-
-def normalized_edges(edges):
-    return np.clip(edges / (np.percentile(edges, 99) + 1e-12) * 255.0, 0, 255).astype(np.uint8)
 
 
 def main():
@@ -125,7 +109,7 @@ def main():
     if style.shape[:2] != (height, width):
         print(f'参考图是 {style.shape[1]}×{style.shape[0]}，按 train_ref.py 的做法缩放到 {width}×{height} 再比较')
         style = cv2.resize(style, (width, height), interpolation=cv2.INTER_LINEAR)
-    style_edges = edge_map(cv2, style)
+    style_edges = edge_map(style)
 
     blank = torch.zeros((3, height, width), dtype=torch.float32)
     scores = []
@@ -134,9 +118,9 @@ def main():
             camera = make_camera(pose, blank, f'spiral_{index:03d}')
             image = diffuse_render(camera, gaussians, pipe, background)['render'].clamp(0, 1)
             bgr = to_bgr(image)
-            scores.append(correlation(edge_map(cv2, bgr), style_edges))
+            scores.append(correlation(edge_map(bgr), style_edges))
             if index == args.spiral_index:
-                ref_image, ref_bgr, ref_edges = image, bgr, edge_map(cv2, bgr)
+                ref_image, ref_bgr, ref_edges = image, bgr, edge_map(bgr)
 
     os.makedirs(args.ref_dir, exist_ok=True)
     ref_camera = make_camera(poses[args.spiral_index], ref_image.cpu(), 'ref_view')

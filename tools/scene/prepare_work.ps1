@@ -20,11 +20,7 @@ $sources = @{ 'ReGS' = $ReGSSource; 'gaussian-splatting' = $GaussianSplattingSou
 function Remove-WorkCopy {
     param([Parameter(Mandatory)][string]$Path)
     # 只删数据目录 work\ 下的工作副本，防止路径配错时删到别处
-    $full = [IO.Path]::GetFullPath($Path)
-    $root = [IO.Path]::GetFullPath($SceneWorkDir).TrimEnd('\') + '\'
-    if (-not $full.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) {
-        throw "拒绝删除工作目录以外的路径：$full"
-    }
+    $full = Assert-UnderRoot -Path $Path -Root $SceneWorkDir
     Remove-Item -LiteralPath $full -Recurse -Force
 }
 

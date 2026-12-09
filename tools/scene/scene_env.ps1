@@ -37,6 +37,25 @@ $SceneRepos = [ordered]@{
 # 工作副本里由脚本做的提交用固定身份，不依赖机器上的 Git 配置；提交者不影响源码树哈希
 $SceneGitIdentity = @('-c', 'user.name=FestivalSIM prepare_work', '-c', 'user.email=prepare_work@localhost')
 
+# 不在 conda 环境里的独立工具，装在数据目录下
+$SceneToolsDir = Join-Path $SceneDataRoot 'tools'
+
+# COLMAP：钉住的版本、Windows CUDA 版的包和它的 SHA256（GitHub 发布页给出）
+# 词汇树用 COLMAP 源码 retrieval/resources.h 里默认的那份，哈希也取自那里
+$SceneColmap = @{
+    Version = '4.2.1'
+    Url = 'https://github.com/colmap/colmap/releases/download/4.2.1/colmap-x64-windows-cuda.zip'
+    Sha256 = 'e9c5cbd84c2ea986d2e970a2473fc2d2e6b34a2cdcf5d3df2765c319a63af881'
+    VocabTreeUrl = 'https://github.com/colmap/colmap/releases/download/3.11.1/vocab_tree_faiss_flickr100K_words256K.bin'
+    VocabTreeSha256 = '96ca8ec8ea60b1f73465aaf2c401fd3b3ca75cdba2d3c50d6a2f6f760f275ddc'
+}
+$SceneColmapDir = Join-Path $SceneToolsDir ('colmap-' + $SceneColmap.Version)
+$SceneColmapExe = Join-Path $SceneColmapDir 'bin\colmap.exe'
+$SceneVocabTree = Join-Path $SceneToolsDir 'vocab_tree_faiss_flickr100K_words256K.bin'
+
+# B311 的原片根目录，只读；b311.json 写拍摄日期的子目录
+$SceneB311RawRoot = 'D:\Projects\Unity\FestivalSIM-Data\b311\raw'
+
 # Python 脚本从这个变量取数据目录，路径只写在这一处
 $env:SCENE_DATA_ROOT = $SceneDataRoot
 $env:TORCH_CUDA_ARCH_LIST = '12.0'
@@ -73,7 +92,7 @@ if (-not $env:SSL_CERT_DIR) {
 }
 
 function Initialize-SceneDirs {
-    foreach ($dir in @($SceneDataRoot, $SceneWorkDir, $SceneLogsDir, $SceneCacheDir)) {
+    foreach ($dir in @($SceneDataRoot, $SceneWorkDir, $SceneLogsDir, $SceneCacheDir, $SceneToolsDir)) {
         if (-not (Test-Path -LiteralPath $dir)) {
             New-Item -ItemType Directory -Path $dir | Out-Null
         }
@@ -180,4 +199,97 @@ function Import-SceneVsEnv {
         throw '加载 VS 编译环境后仍找不到 cl.exe'
     }
     return $cl.Source
+}
+
+function Assert-UnderRoot {
+    # 返回规范化的完整路径；不在 Root 之下（含 Root 本身）就抛出，防止路径配错时删到、写到别处
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Root
+    )
+    $full = [IO.Path]::GetFullPath($Path)
+    $rootFull = [IO.Path]::GetFullPath($Root).TrimEnd('\') + '\'
+    if (-not $full.StartsWith($rootFull, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "拒绝使用 $rootFull 以外的路径：$full"
+    }
+    return $full
+}
+
+function New-StepOutput {
+    # 建一步的输出目录，只动 Root 之下的路径；已存在时要 -Force 才删掉重建
+    # -Replace 用于复核目录这类拷贝出来的目录，总是重建
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Root,
+        [switch]$Force,
+        [switch]$Replace
+    )
+    $full = Assert-UnderRoot -Path $Path -Root $Root
+    if (Test-Path -LiteralPath $full) {
+        if (-not ($Force -or $Replace)) {
+            throw "输出已存在：$full；要重跑请加 -Force"
+        }
+        Remove-Item -LiteralPath $full -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $full | Out-Null
+    return $full
+}
+
+function Assert-Exists {
+    param([Parameter(Mandatory)][string[]]$Paths, [string]$Hint = '')
+    foreach ($path in $Paths) {
+        if (-not (Test-Path -LiteralPath $path)) {
+            throw "缺少：$path$Hint"
+        }
+    }
+}
+
+function Get-GpuMemoryUsed {
+    return [int](Get-NativeOutput -FilePath 'nvidia-smi.exe' -ArgumentList @('--query-gpu=memory.used', '--format=csv,noheader,nounits') | Select-Object -First 1)
+}
+
+function Invoke-WithGpuSampling {
+    # 运行期间在后台作业里每秒查一次整卡显存，追加到文件，结束后取最大值；整卡的数包括桌面和别的程序
+    # 不用 nvidia-smi 自己的 -lms -f 循环：它把输出攒在缓冲里，被结束时一行也没写进文件
+    param(
+        [Parameter(Mandatory)][string]$SampleFile,
+        [Parameter(Mandatory)][scriptblock]$Action
+    )
+    $before = Get-GpuMemoryUsed
+    Set-Content -LiteralPath $SampleFile -Value @() -Encoding Ascii
+    $smi = (Get-Command nvidia-smi.exe).Source
+    $sampler = Start-Job -ArgumentList $smi, $SampleFile -ScriptBlock {
+        param($Smi, $File)
+        while ($true) {
+            $value = & $Smi --query-gpu=memory.used --format=csv,noheader,nounits | Select-Object -First 1
+            Add-Content -LiteralPath $File -Value $value -Encoding Ascii
+            Start-Sleep -Seconds 1
+        }
+    }
+    try {
+        & $Action
+    }
+    finally {
+        Stop-Job -Job $sampler
+        Remove-Job -Job $sampler -Force
+    }
+    $samples = @(Get-Content -LiteralPath $SampleFile | Where-Object { $_ -match '^\s*\d+\s*$' } | ForEach-Object { [int]$_ })
+    $peak = $samples | Measure-Object -Maximum
+    return ('整卡显存峰值 {0} MB，训练前 {1} MB，{2} 个采样' -f $peak.Maximum, $before, $samples.Count)
+}
+
+function Invoke-Python {
+    # 在某份工作副本目录里运行 Python，输出另存日志时给 LogPath
+    param(
+        [Parameter(Mandatory)][string]$WorkDir,
+        [Parameter(Mandatory)][string[]]$ArgumentList,
+        [string]$LogPath
+    )
+    Push-Location $WorkDir
+    try {
+        Invoke-Native -FilePath $ScenePython -ArgumentList $ArgumentList -LogPath $LogPath
+    }
+    finally {
+        Pop-Location
+    }
 }
