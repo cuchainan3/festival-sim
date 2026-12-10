@@ -2,7 +2,8 @@
 
 模型按 align_world.py 算出的变换（sim3.txt）换算成米来判断，模型本身不动。每段按帧号排好，依次：
 
-1. 相机离地高度不在 trajectory.height_range_m 之内的帧去掉：手持拍摄到不了那个高度。
+1. 倒着放的帧（相机的"下"方向朝上）去掉：云台拍的画面不会倒；
+   相机离地高度不在 trajectory.height_range_m 之内的帧去掉：手持拍摄到不了那个高度。
 2. 相邻两帧的距离超过"每秒 max_speed_mps 米 × 间隔 + slack_m"算一次跳变（人走不出来），按跳变把一段切成几截。
 3. 少于 min_run_frames 张的短截去掉：跳出去又跳回来的几帧；全是锚帧的不算。
 4. 一截里每帧到别的段最近的相机的水平距离，中位数超过 max_isolation_m 的整截去掉：别的段都没到过那里，
@@ -13,7 +14,7 @@
         --output <名单> --report <json>
         名单每行一个帧名；每段去掉了几张、为什么写进 report；结束打印 TRAJECTORY_DONE
     python trajectory.py self-test
-        造两段绕圈的轨迹，加上高度不对的帧、跳出去的两帧、挪到远处的一整截，要正好去掉这些；
+        造两段绕圈的轨迹，加上倒着的帧、高度不对的帧、跳出去的两帧、挪到远处的一整截，要正好去掉这些；
         通过时打印 TRAJECTORY_SELF_TEST_OK
 """
 
@@ -44,6 +45,12 @@ def world_centres(images, sim3):
     return {image.name: scale * (rotation @ colmap_model.camera_center(image)) + translation for image in images.values()}
 
 
+def flipped_names(images, sim3):
+    # 相机的"下"方向（cam_from_world 旋转的第二行）换到对齐后的坐标，朝上（y 分量为负）的是倒着放的
+    rotation = sim3[1]
+    return {image.name for image in images.values() if (rotation @ colmap_model.qvec_to_rotmat(image.qvec)[1])[1] < 0}
+
+
 def split_runs(items, centres, options):
     # items 按帧号排好；返回几截，每截是 items 的子列表
     runs = [[items[0]]]
@@ -55,7 +62,7 @@ def split_runs(items, centres, options):
     return runs
 
 
-def find_misplaced(rows, centres, options):
+def find_misplaced(rows, centres, flipped, options):
     # 返回 {帧名: 理由}；rows 是 frames.csv 的行（time 已转成数），只看模型里有的帧
     low, high = options['height_range_m']
     removed = {}
@@ -65,7 +72,9 @@ def find_misplaced(rows, centres, options):
             by_segment.setdefault(row['segment'], []).append(row)
     for segment, items in by_segment.items():
         for row in items:
-            if not low <= -centres[row['file']][1] <= high:
+            if row['file'] in flipped:
+                removed[row['file']] = 'flipped'
+            elif not low <= -centres[row['file']][1] <= high:
                 removed[row['file']] = 'height'
 
     # 别的段的相机（高度合理的）在水平面上的位置，用来量一截离别的段多远
@@ -106,8 +115,9 @@ def clean(args):
         options = json.load(stream)['trajectory']
     rows = load_rows(args.frames_dir)
     images = colmap_model.read_images(os.path.join(args.model, 'images.txt'))
-    centres = world_centres(images, load_sim3(args.sim3))
-    removed = find_misplaced(rows, centres, options)
+    sim3 = load_sim3(args.sim3)
+    centres = world_centres(images, sim3)
+    removed = find_misplaced(rows, centres, flipped_names(images, sim3), options)
     segment_of = {row['file']: row['segment'] for row in rows}
     anchors = {row['file'] for row in rows if row['kind'] != 'window'}
     by_segment = Counter(segment_of[name] for name in removed)
@@ -115,7 +125,7 @@ def clean(args):
     with open(args.output, 'w', encoding='utf-8', newline='\n') as stream:
         stream.write(''.join(name + '\n' for name in sorted(removed)))
     reasons = Counter(removed.values())
-    summary = (f'模型里 {len(centres)} 张，按轨迹去掉 {len(removed)} 张：高度不对 {reasons["height"]}、'
+    summary = (f'模型里 {len(centres)} 张，按轨迹去掉 {len(removed)} 张：倒着的 {reasons["flipped"]}、高度不对 {reasons["height"]}、'
                f'跳出去的短截 {reasons["short"]}、远离别的段 {reasons["isolated"]}；其中锚帧 {len(anchors & set(removed))} 张')
     result = {'options': options, 'model_frames': len(centres), 'removed': len(removed), 'reasons': dict(reasons),
               'anchors_removed': sorted(anchors & set(removed)),
@@ -138,7 +148,7 @@ def synthetic_rows_and_centres():
             angle = phase + index * 2 * math.pi / 40
             rows.append({'segment': segment, 'frame': index, 'time': float(index), 'kind': kind, 'file': name})
             centres[name] = np.array([math.cos(angle), -1.3, math.sin(angle)])
-    expected = {}
+    expected = {'0002_00003.jpg': 'flipped'}
     centres['0001_00005.jpg'][1] = -3.0
     expected['0001_00005.jpg'] = 'height'
     for index in (12, 13):
@@ -153,20 +163,24 @@ def synthetic_rows_and_centres():
 def self_test():
     options = {'height_range_m': [0.5, 2.5], 'max_speed_mps': 2.0, 'slack_m': 0.3, 'min_run_frames': 4, 'max_isolation_m': 1.5}
     rows, centres, expected = synthetic_rows_and_centres()
-    removed = find_misplaced(rows, centres, options)
+    removed = find_misplaced(rows, centres, {'0002_00003.jpg'}, options)
     if removed != expected:
         extra = {name: reason for name, reason in removed.items() if expected.get(name) != reason}
         missing = {name: reason for name, reason in expected.items() if removed.get(name) != reason}
         raise AssertionError(f'多去掉的 {extra}，漏掉的 {missing}')
 
-    # 走一遍文件读写：sim3 是单位变换，模型只放两张帧
+    # sim3 的读法；倒着的判断：绕前方转半圈的相机算倒着，正着的不算
     with tempfile.TemporaryDirectory() as directory:
-        sim3 = os.path.join(directory, 'sim3.txt')
-        with open(sim3, 'w', encoding='utf-8') as stream:
+        path = os.path.join(directory, 'sim3.txt')
+        with open(path, 'w', encoding='utf-8') as stream:
             stream.write('2 1 0 0 0 0 0 0\n')
-        scale, rotation, translation = load_sim3(sim3)
-        if scale != 2 or not np.allclose(rotation, np.eye(3)) or not np.allclose(translation, 0):
+        sim3 = load_sim3(path)
+        if sim3[0] != 2 or not np.allclose(sim3[1], np.eye(3)) or not np.allclose(sim3[2], 0):
             raise AssertionError('sim3 读得不对')
+    upright = colmap_model.Image(1, np.array([1.0, 0, 0, 0]), np.zeros(3), 1, 'upright.jpg', None, None)
+    rolled = colmap_model.Image(2, np.array([0.0, 0, 0, 1]), np.zeros(3), 1, 'rolled.jpg', None, None)
+    if flipped_names({1: upright, 2: rolled}, sim3) != {'rolled.jpg'}:
+        raise AssertionError('倒着的帧判断得不对')
     print('TRAJECTORY_SELF_TEST_OK')
 
 

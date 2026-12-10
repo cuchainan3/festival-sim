@@ -35,7 +35,7 @@
     "min_usable_ratio": 0.7,
     "max_mean_reprojection_error": 1.5,
     "min_image_observations": 50,
-    "max_flipped_frames": 0
+    "max_flipped_frames": 16
   },
   "align": {
     "hold_offset_m": 0.3,
