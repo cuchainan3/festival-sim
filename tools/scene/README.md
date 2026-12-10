@@ -91,6 +91,19 @@
 
 3. COLMAP 试跑：`setup_colmap.ps1 -Probe`，要先抽好帧。取 `b311.json` 指定那一段的前 30 张帧，在 `data\b311\colmap_probe\` 下走一遍提特征、顺序配对、全局建模、转文本、比例 2 的变换、去畸变；GPU 不行的步骤自动退回 CPU。结果在 `logs\colmap_probe.json`。
 
+4. 建模：`run_b311.ps1 -Step sfm`，输出在 `data\b311\colmap\`。提特征、三种配对（同段相邻、画面相似、锚帧两两）约 28 分钟，用 GPU；然后筛掉配错的对再建模，约 35 分钟，只用 CPU。
+   - 教室里成排的桌椅到处一样，画面相似配对会把不同地方的帧配在一起，所以建模前分三步筛：删掉画面转了半圈才配上的对；只用同段相邻和锚帧的对建骨架模型（`skeleton\`）；其余的对拿骨架核对，离得太远、相对转角对不上的删掉。每步各存一份数据库，原来的 `database.db` 不动；删了多少写在 `rotated_pairs.json`、`skeleton\skeleton_pairs.json`、`gated_pairs.json`。
+   - 只想换建模方式、不重新配对，加 `-ReuseMatches`。
+   - 结果查过的写在 `sfm_check.json`：注册比例、各段在不在、倒着放的帧。
+
+5. 平差：`run_b311.ps1 -Step refine`，输出在 `colmap\refined\`，约 45 分钟，只用 CPU。先按轨迹去掉摆错位置的帧（名单和理由在 `colmap\trajectory\`），再过滤三维点、整体平差、去掉观测太少的帧；检查结果在 `refine_check.json`。
+
+6. 对齐：`run_b311.ps1 -Step align`，输出在 `data\b311\dataset\`（`images\`、`images_2\`、`sparse\0\`），约 1.5 分钟。对齐的数和俯视图在 `dataset\alignment\`（`alignment.json`、`top_view.png`）。
+
+7. 参考视角候选：`run_b311.ps1 -Step candidates`，输出在 `data\refs\b311\candidates\`（`candidates.jpg` 拼图、`candidates.csv` 打分表）。
+
+已有输出时这几步都要加 `-Force` 才重跑（候选每次都重建）。
+
 Python 脚本从 `scene_env.ps1` 设的环境变量 `SCENE_DATA_ROOT` 取数据目录，所以要在加载过它的 PowerShell 里运行；也可以用 `--data-root` 直接给。
 
 每一步除了看退出码，还要看最后那一行：ReGS 带的光栅器原来有调试用的 `exit()`，会让进程以退出码 0 提前结束。
