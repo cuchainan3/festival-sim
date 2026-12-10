@@ -17,8 +17,13 @@
         平均重投影误差、剩下的帧观测够多；写 refine_check.json
     python check_b311.py align --config b311.json --frames-dir <帧目录> --alignment-dir <数据集>\\alignment
         按 alignment.json 查对齐的判据；再读套过变换的模型（model_text），核对锚帧确实落在原点附近、离地高度对得上
-    python check_b311.py dataset --dataset <数据集> --gs-dir <3DGS 工作副本> --expected <注册数>
-        在 3DGS 工作副本里用 readColmapSceneInfo 读 images_2，相机数等于注册数；images_2 和 images 张数相同、尺寸是一半
+    python check_b311.py dataset --dataset <数据集> --gs-dir <3DGS 工作副本> --expected <注册数> [--images <图片目录>]
+        在 3DGS 工作副本里用 readColmapSceneInfo 读 images_2，相机数等于注册数；images_2 和 images 张数相同、尺寸是一半；
+        给了 --images（删帧后的数据集）时只读这个目录的图片、核对相机数，读的时候 3DGS 顺带写出 points3D.ply
+    python check_b311.py prune --config b311.json --prune-dir <打分目录> --before <删帧前的文本模型> --after <删帧后的文本模型>
+        按训练结果去掉的帧不超过 max_removed_ratio；删帧后的模型正好少了名单里的帧
+    python check_b311.py views --config b311.json --scores <view_scores.csv>
+        逐帧 PSNR 的平均不低于 train.min_mean_view_psnr
     python check_b311.py review --config b311.json --review-dir <复核目录> --dataset <数据集>
         环视图张数齐、尺寸和训练图一样、每张近黑的像素不超过 max_dark_fraction（相机落到墙外或地下时会大片空白），总览在
     python check_b311.py ref --config b311.json --ref-dir <参考视角目录> --dataset <数据集>
@@ -304,6 +309,14 @@ def check_dataset(args):
     sys.path.insert(0, args.gs_dir)
     from scene.dataset_readers import readColmapSceneInfo
 
+    if args.images:
+        # 删帧后的数据集只有 sparse\0，图片用原数据集的 images_2：3DGS 把 -i 的完整路径原样拿来用
+        info = readColmapSceneInfo(args.dataset, args.images, False)
+        count = len(info.train_cameras)
+        print(f'3DGS 读出 {count} 个相机，{len(info.point_cloud.points)} 个初始点（图片在 {args.images}）')
+        if count != args.expected:
+            raise RuntimeError(f'3DGS 读出 {count} 个相机，应是 {args.expected} 个')
+        return
     info = readColmapSceneInfo(args.dataset, 'images_2', False)
     cameras = info.train_cameras
     full = sorted(os.listdir(os.path.join(args.dataset, 'images')))
@@ -382,6 +395,51 @@ def check_refine(args):
         for problem in problems:
             print('问题：' + problem)
         raise RuntimeError(f'{len(problems)} 个问题')
+
+
+def read_view_scores(path):
+    with open(path, encoding='utf-8') as stream:
+        return [dict(row, psnr=float(row['psnr'])) for row in csv.DictReader(stream)]
+
+
+def check_prune(args):
+    with open(args.config, encoding='utf-8') as stream:
+        options = json.load(stream)['prune']
+    with open(os.path.join(args.prune_dir, 'misplaced_views.txt'), encoding='utf-8') as stream:
+        misplaced = {line.strip() for line in stream if line.strip()}
+    scores = read_view_scores(os.path.join(args.prune_dir, 'view_scores.csv'))
+    before = {image.name for image in colmap_model.read_images(os.path.join(args.before, 'images.txt')).values()}
+    after = {image.name for image in colmap_model.read_images(os.path.join(args.after, 'images.txt')).values()}
+    by_segment = defaultdict(int)
+    for name in misplaced:
+        by_segment[name.split('_')[0]] += 1
+    print(f'打分 {len(scores)} 张，去掉 {len(misplaced)} 张（{len(misplaced) / len(before):.1%}），剩 {len(after)} 张；'
+          '各段去掉：' + '，'.join(f'{segment} {count}' for segment, count in sorted(by_segment.items())))
+    problems = []
+    if {row['file'] for row in scores} != before:
+        problems.append('打分的帧和删帧前的模型对不上')
+    if not misplaced <= before:
+        problems.append('名单里有模型里没有的帧')
+    if len(misplaced) > options['max_removed_ratio'] * len(before):
+        problems.append(f'去掉 {len(misplaced)} 张，超过 {options["max_removed_ratio"]:.0%}')
+    if after != before - misplaced:
+        problems.append(f'删帧后的模型有 {len(after)} 张，应是 {len(before - misplaced)} 张，且不含名单里的帧')
+    if problems:
+        for problem in problems:
+            print('问题：' + problem)
+        raise RuntimeError(f'{len(problems)} 个问题')
+
+
+def check_views(args):
+    with open(args.config, encoding='utf-8') as stream:
+        config = json.load(stream)
+    minimum = config['train']['min_mean_view_psnr']
+    low = config['prune']['min_view_psnr']
+    values = np.array([row['psnr'] for row in read_view_scores(args.scores)])
+    print(f'{len(values)} 张：逐帧 PSNR 平均 {values.mean():.2f} dB（门槛 {minimum}），中位数 {np.median(values):.2f} dB，'
+          f'10 分位 {np.percentile(values, 10):.2f} dB；低于 {low} dB 的 {int((values < low).sum())} 张')
+    if values.mean() < minimum:
+        raise RuntimeError(f'逐帧 PSNR 平均 {values.mean():.2f} dB 低于 {minimum} dB')
 
 
 def check_review(args):
@@ -488,6 +546,15 @@ def main():
     dataset.add_argument('--dataset', required=True)
     dataset.add_argument('--gs-dir', required=True)
     dataset.add_argument('--expected', type=int, required=True)
+    dataset.add_argument('--images', help='图片目录的完整路径（删帧后的数据集用；不给时读数据集里的 images_2）')
+    prune = sub.add_parser('prune')
+    prune.add_argument('--config', required=True)
+    prune.add_argument('--prune-dir', required=True)
+    prune.add_argument('--before', required=True)
+    prune.add_argument('--after', required=True)
+    views = sub.add_parser('views')
+    views.add_argument('--config', required=True)
+    views.add_argument('--scores', required=True)
     review = sub.add_parser('review')
     review.add_argument('--config', required=True)
     review.add_argument('--review-dir', required=True)
@@ -509,6 +576,10 @@ def main():
         check_refine(args)
     elif args.command == 'align':
         check_align(args)
+    elif args.command == 'prune':
+        check_prune(args)
+    elif args.command == 'views':
+        check_views(args)
     elif args.command == 'review':
         check_review(args)
     elif args.command == 'ref':

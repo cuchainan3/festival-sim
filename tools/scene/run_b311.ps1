@@ -1,16 +1,18 @@
 ﻿# 跑 B311 重建流程的一步；每步按退出码、预期产物和结束标记判断成败
-# 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm|refine|align|candidates|3dgs|review|ref> [-Workers N] [-Mapper global|incremental] [-ReuseMatches] [-Force]
+# 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm|refine|align|candidates|3dgs-all|prune|3dgs|review|ref> [-Workers N] [-Mapper global|incremental] [-ReuseMatches] [-Force]
 # frames：从原片抽帧到 data\b311\frames，检查，按 3DGS 的载入方式量内存；前后核对原片没被改动
 # sfm：COLMAP 提特征、配对（同段相邻、画面相似、锚帧两两）；筛掉配错的对（转了半圈的、和骨架模型对不上的）再建模到 data\b311\colmap，检查注册情况和倒着放的帧；前后核对帧没被改动
 # refine：按轨迹去掉摆错位置的帧，去掉误差大的三维点、整体平差，再去掉三维点观测太少（位置约束不住）的帧，到 data\b311\colmap\refined，检查误差
 # align：算到世界坐标的变换，套到模型上，去畸变到 data\b311\dataset，另存缩小一半的 images_2，检查对齐和 3DGS 读得进
 # candidates：参考视角候选的打分和缩略图，到 data\refs\b311\candidates
-# 3dgs：原版 3DGS 用 images_2 训练到 output\3dgs\b311，查训练日志和检查点（ReGS 读得进），前后核对数据集没被改动
+# 3dgs-all：原版 3DGS 用全部帧（images_2）训练到 output\3dgs\b311_all，查训练日志和检查点（ReGS 读得进），前后核对数据集没被改动
+# prune：用 b311_all 按每张帧自己的相机渲染、和原图比，PSNR 太低的（摆错位置的）从模型里去掉，到 data\b311\dataset_pruned（只有 sparse\0）
+# 3dgs：用去掉摆错帧的模型再训练到 output\3dgs\b311（正式结果），检查同上，再给参与训练的帧逐帧打分、查平均 PSNR
 # review：在记号上方眼高处渲染一圈环视图和总览，到 review\b311
 # ref：按 b311.json 的 reference.frame 导出参考视角的原图、渲染图、相机参数、边缘叠图，到 data\refs\b311\view
 # -Force：输出已存在时删掉重跑；-Mapper：建模用全局（默认）还是增量；-ReuseMatches：sfm 沿用已有的特征和配对，只重新筛对和建模
 param(
-    [Parameter(Mandatory)][ValidateSet('frames', 'sfm', 'refine', 'align', 'candidates', '3dgs', 'review', 'ref')][string]$Step,
+    [Parameter(Mandatory)][ValidateSet('frames', 'sfm', 'refine', 'align', 'candidates', '3dgs-all', 'prune', '3dgs', 'review', 'ref')][string]$Step,
     [int]$Workers = 6,
     [ValidateSet('global', 'incremental')][string]$Mapper = 'global',
     [switch]$ReuseMatches,
@@ -35,7 +37,10 @@ $DatasetDir = Join-Path $B311Root 'dataset'
 $AlignmentDir = Join-Path $DatasetDir 'alignment'
 $RefRoot = Join-Path $SceneDataRoot 'data\refs'
 $OutputRoot = Join-Path $SceneDataRoot 'output'
+$ModelAllDir = Join-Path $OutputRoot '3dgs\b311_all'
 $ModelDir = Join-Path $OutputRoot '3dgs\b311'
+$PruneDir = Join-Path $B311Root 'prune'
+$PrunedDir = Join-Path $B311Root 'dataset_pruned'
 $RegsDir = Join-Path $SceneWorkDir 'ReGS'
 $ReviewRoot = Join-Path $SceneDataRoot 'review'
 
@@ -392,35 +397,44 @@ function Invoke-Candidates {
 }
 
 function Invoke-Train3dgs {
-    $inputs = @((Join-Path $DatasetDir 'images_2'), (Join-Path $DatasetDir 'sparse\0'))
-    Assert-Exists -Paths $inputs -Hint '；先跑 -Step align'
+    # Source 是带 sparse\0 的数据集目录（全部帧的 dataset 或删帧后的 dataset_pruned）；图片都读 dataset\images_2
+    param(
+        [Parameter(Mandatory)][string]$Source,
+        [Parameter(Mandatory)][string]$Model,
+        [Parameter(Mandatory)][string]$Name,
+        [string]$Hint = '；先跑 -Step align'
+    )
+    $images = Join-Path $DatasetDir 'images_2'
+    $inputs = @($images, (Join-Path $Source 'sparse\0'))
+    Assert-Exists -Paths $inputs -Hint $Hint
     $before = @($inputs | ForEach-Object { Get-DirSnapshot -Path $_ }) -join "`n"
     $iterations = [int]$B311.train.iterations
-    $model = New-StepOutput -Path $ModelDir -Root $OutputRoot -Force:$Force
-    $log = Join-Path $SceneLogsDir 'run_b311-3dgs.log'
-    $samples = Join-Path $SceneLogsDir 'run_b311-3dgs-usage.csv'
+    $out = New-StepOutput -Path $Model -Root $OutputRoot -Force:$Force
+    $log = Join-Path $SceneLogsDir "run_b311-$Name.log"
+    $samples = Join-Path $SceneLogsDir "run_b311-$Name-usage.csv"
     # 不加 --eval：全部帧参与训练，日志里的 PSNR 是 5 个训练视角的；图片放内存（--data_device cpu），不占显存
-    $arguments = @('train.py', '-s', $DatasetDir, '-m', $model, '-i', 'images_2', '-r', '1', '--data_device', 'cpu',
+    # -i 给完整路径：3DGS 用 os.path.join 拼数据集目录和它，完整路径会原样保留，删帧后的数据集不用复制图片
+    $arguments = @('train.py', '-s', $Source, '-m', $out, '-i', $images, '-r', '1', '--data_device', 'cpu',
         '--iterations', "$iterations", '--checkpoint_iterations', "$iterations")
 
-    Invoke-SceneStep -Script $ScriptName -Step '3dgs-train' -Action {
+    Invoke-SceneStep -Script $ScriptName -Step "$Name-train" -Action {
         $usage = Invoke-WithResourceSampling -SampleFile $samples -Action {
             Invoke-Python -WorkDir $GsDir -ArgumentList $arguments -LogPath $log
         }
         "$iterations 次迭代，$usage"
     }
-    Invoke-SceneStep -Script $ScriptName -Step '3dgs-check' -Action {
-        $checkpoint = Join-Path $model "chkpnt$iterations.pth"
-        Assert-Exists -Paths @($checkpoint, (Join-Path $model "point_cloud\iteration_$iterations\point_cloud.ply"))
+    Invoke-SceneStep -Script $ScriptName -Step "$Name-check" -Action {
+        $checkpoint = Join-Path $out "chkpnt$iterations.pth"
+        Assert-Exists -Paths @($checkpoint, (Join-Path $out "point_cloud\iteration_$iterations\point_cloud.ply"))
         $check = Join-Path $PSScriptRoot 'check_flower.py'
-        Invoke-Native -FilePath $ScenePython -ArgumentList @($check, 'train-log', '--log', $log, '--split', 'train',
-            '--iterations', "$iterations", '--min-psnr', "$($B311.train.min_train_psnr)")
+        # 日志里只有 5 个随机的训练视角，只记录；门槛按全部帧的逐帧 PSNR 查（Invoke-ViewScores）
+        Invoke-Native -FilePath $ScenePython -ArgumentList @($check, 'train-log', '--log', $log, '--split', 'train')
         Invoke-Native -FilePath $ScenePython -ArgumentList @($check, 'checkpoint', '--regs-dir', $RegsDir, '--path', $checkpoint)
         $after = @($inputs | ForEach-Object { Get-DirSnapshot -Path $_ }) -join "`n"
         if ($after -ne $before) {
             throw '数据集在训练前后不一样'
         }
-        $model
+        $out
     }
 }
 
@@ -429,13 +443,59 @@ function Invoke-RenderViews {
     param(
         [Parameter(Mandatory)][string]$Command,
         [Parameter(Mandatory)][string[]]$Arguments,
-        [Parameter(Mandatory)][string]$Name
+        [Parameter(Mandatory)][string]$Name,
+        [string]$Model = $ModelDir,
+        [string]$Hint = '；先跑 -Step 3dgs'
     )
     $iterations = [int]$B311.train.iterations
-    Assert-Exists -Paths @((Join-Path $ModelDir "point_cloud\iteration_$iterations\point_cloud.ply")) -Hint '；先跑 -Step 3dgs'
+    Assert-Exists -Paths @((Join-Path $Model "point_cloud\iteration_$iterations\point_cloud.ply")) -Hint $Hint
     Invoke-Python -WorkDir $GsDir -LogPath (Join-Path $SceneLogsDir "run_b311-$Name.log") -ArgumentList (@(
-        (Join-Path $PSScriptRoot 'render_views.py'), $Command, '--gs-dir', $GsDir, '--model', $ModelDir,
+        (Join-Path $PSScriptRoot 'render_views.py'), $Command, '--gs-dir', $GsDir, '--model', $Model,
         '--iteration', "$iterations", '--dataset', $DatasetDir) + $Arguments)
+}
+
+function Invoke-Prune {
+    $scores = New-StepOutput -Path $PruneDir -Root $B311Root -Force:$Force
+    $pruned = New-StepOutput -Path $PrunedDir -Root $B311Root -Force:$Force
+    $list = Join-Path $scores 'misplaced_views.txt'
+    $sparse = Join-Path $pruned 'sparse\0'
+    $text = Join-Path $pruned 'text'
+    Invoke-SceneStep -Script $ScriptName -Step 'prune-score' -Action {
+        Invoke-RenderViews -Name 'prune-score' -Model $ModelAllDir -Hint '；先跑 -Step 3dgs-all' -Command 'score' -Arguments @(
+            '--min-psnr', "$($B311.prune.min_view_psnr)", '--out-dir', $scores)
+        '{0} 张帧的 PSNR 低于 {1} dB' -f @(Get-Content -LiteralPath $list).Count, $B311.prune.min_view_psnr
+    }
+    Invoke-SceneStep -Script $ScriptName -Step 'prune-model' -Action {
+        New-Item -ItemType Directory -Path $sparse, $text | Out-Null
+        Invoke-Colmap -Name 'prune-model' -ArgumentList @(
+            'image_deleter', '--input_path', (Join-Path $DatasetDir 'sparse\0'), '--output_path', $sparse, '--image_names_path', $list)
+        Invoke-Native -FilePath $SceneColmapExe -ArgumentList @(
+            'model_converter', '--input_path', $sparse, '--output_path', $text, '--output_type', 'TXT')
+        $sparse
+    }
+    Invoke-SceneStep -Script $ScriptName -Step 'prune-check' -Action {
+        Invoke-Native -FilePath $ScenePython -ArgumentList @(
+            (Join-Path $PSScriptRoot 'check_b311.py'), 'prune', '--config', $Config, '--prune-dir', $scores,
+            '--before', (Join-Path $AlignmentDir 'model_text'), '--after', $text)
+        # 用 3DGS 的读法读一遍删帧后的数据集；第一次读会写出 sparse\0\points3D.ply，所以放在训练前
+        $kept = @(Get-Content -LiteralPath (Join-Path $scores 'view_scores.csv')).Count - 1 - @(Get-Content -LiteralPath $list).Count
+        Invoke-Python -WorkDir $GsDir -ArgumentList @(
+            (Join-Path $PSScriptRoot 'check_b311.py'), 'dataset', '--dataset', $pruned, '--gs-dir', $GsDir,
+            '--images', (Join-Path $DatasetDir 'images_2'), '--expected', "$kept")
+        "剩 $kept 张"
+    }
+}
+
+function Invoke-ViewScores {
+    # 正式结果按全部参与训练的帧打分，查平均 PSNR
+    $views = New-StepOutput -Path (Join-Path $ModelDir 'view_scores') -Root $OutputRoot -Replace
+    Invoke-SceneStep -Script $ScriptName -Step '3dgs-views' -Action {
+        Invoke-RenderViews -Name '3dgs-views' -Command 'score' -Arguments @(
+            '--sparse', (Join-Path $PrunedDir 'sparse\0'), '--min-psnr', "$($B311.prune.min_view_psnr)", '--out-dir', $views)
+        Invoke-Native -FilePath $ScenePython -ArgumentList @(
+            (Join-Path $PSScriptRoot 'check_b311.py'), 'views', '--config', $Config, '--scores', (Join-Path $views 'view_scores.csv'))
+        $views
+    }
 }
 
 function Invoke-Review {
@@ -474,7 +534,12 @@ switch ($Step) {
     'refine' { Invoke-Refine }
     'align' { Invoke-Align }
     'candidates' { Invoke-Candidates }
-    '3dgs' { Invoke-Train3dgs }
+    '3dgs-all' { Invoke-Train3dgs -Source $DatasetDir -Model $ModelAllDir -Name '3dgs-all' }
+    'prune' { Invoke-Prune }
+    '3dgs' {
+        Invoke-Train3dgs -Source $PrunedDir -Model $ModelDir -Name '3dgs' -Hint '；先跑 -Step prune'
+        Invoke-ViewScores
+    }
     'review' { Invoke-Review }
     'ref' { Invoke-Reference }
 }

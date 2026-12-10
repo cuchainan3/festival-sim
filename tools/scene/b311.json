@@ -61,7 +61,11 @@
   },
   "train": {
     "iterations": 30000,
-    "min_train_psnr": 23
+    "min_mean_view_psnr": 23
+  },
+  "prune": {
+    "min_view_psnr": 18,
+    "max_removed_ratio": 0.2
   },
   "review": {
     "eye_height_m": 1.6,

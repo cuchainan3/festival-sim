@@ -8,12 +8,17 @@
     python render_views.py ref --gs-dir <3DGS 工作副本> --model <训练输出> --iteration 30000 --dataset <数据集>
             --frame <帧名> --out-dir <参考视角目录>
         按数据集里这张帧的相机渲染，写 ref_photo.jpg、ref_render.png、ref_camera.json、ref_check.png 四个文件
+    python render_views.py score --gs-dir <3DGS 工作副本> --model <训练输出> --iteration 30000 --dataset <数据集>
+            [--sparse <模型目录>] --min-psnr 18 --out-dir <输出目录>
+        按模型里每张帧自己的相机渲染训练尺寸的图，和 images_2 里的原图比 PSNR、边缘相关，
+        写 view_scores.csv；PSNR 低于 --min-psnr 的帧名写进 misplaced_views.txt（image_deleter 认的名单）
 结束时打印 RENDER_VIEWS_DONE。
 
 坐标：训练数据是 x 右、y 下、z 前（地面 y = 0，记号在原点）；Unity 里把 y 取反。
 """
 
 import argparse
+import csv
 import json
 import math
 import os
@@ -67,11 +72,12 @@ class Renderer:
         return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
 
-def read_dataset_model(gs_dir, dataset):
+def read_dataset_model(gs_dir, dataset, sparse=None):
+    # sparse 不给时读数据集自己的 sparse\0；删帧后的模型在别的目录，图片仍在数据集里
     sys.path.insert(0, gs_dir)
     from scene.colmap_loader import read_extrinsics_binary, read_intrinsics_binary
 
-    sparse = os.path.join(dataset, 'sparse', '0')
+    sparse = sparse or os.path.join(dataset, 'sparse', '0')
     cameras = read_intrinsics_binary(os.path.join(sparse, 'cameras.bin'))
     images = read_extrinsics_binary(os.path.join(sparse, 'images.bin'))
     return cameras, images
@@ -208,10 +214,49 @@ def run_ref(args):
           f'朝向 {info["unity"]["yaw_deg"]} 度、俯仰 {info["unity"]["pitch_deg"]} 度', flush=True)
 
 
+def psnr(photo, render):
+    # 两张 8 位图按 0～1 的取值算，和 3DGS 训练日志里的 PSNR 同一个定义
+    difference = photo.astype(np.float32) / 255.0 - render.astype(np.float32) / 255.0
+    return -10.0 * math.log10(max(float((difference * difference).mean()), 1e-12))
+
+
+def run_score(args):
+    sys.path.insert(0, args.gs_dir)
+    from scene.colmap_loader import qvec2rotmat
+
+    cameras, images = read_dataset_model(args.gs_dir, args.dataset, args.sparse)
+    renderer = Renderer(args.gs_dir, args.model, args.iteration)
+    rows = []
+    for image in sorted(images.values(), key=lambda item: item.name):
+        fov_x, fov_y = field_of_view(cameras[image.camera_id])
+        photo = cv2.imread(os.path.join(args.dataset, 'images_2', image.name))
+        if photo is None:
+            raise RuntimeError(f'读不出 images_2\\{image.name}')
+        camera_to_world = qvec2rotmat(image.qvec).T
+        render = renderer.render(camera_to_world, -camera_to_world @ np.array(image.tvec),
+                                 photo.shape[1], photo.shape[0], fov_x, fov_y)
+        correlation = image_metrics.correlation(image_metrics.edge_map(photo), image_metrics.edge_map(render))
+        rows.append({'file': image.name, 'segment': image.name.split('_')[0], 'psnr': round(psnr(photo, render), 3),
+                     'edge_correlation': round(correlation, 4)})
+        if len(rows) % 200 == 0:
+            print(f'{len(rows)}/{len(images)} 张', flush=True)
+
+    with open(os.path.join(args.out_dir, 'view_scores.csv'), 'w', newline='', encoding='utf-8') as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    misplaced = [row['file'] for row in rows if row['psnr'] < args.min_psnr]
+    with open(os.path.join(args.out_dir, 'misplaced_views.txt'), 'w', encoding='utf-8') as stream:
+        stream.write(''.join(name + '\n' for name in misplaced))
+    values = np.array([row['psnr'] for row in rows])
+    print(f'{len(rows)} 张：PSNR 平均 {values.mean():.2f} dB，中位数 {np.median(values):.2f} dB，'
+          f'10 分位 {np.percentile(values, 10):.2f} dB；低于 {args.min_psnr:g} dB 的 {len(misplaced)} 张', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description='按给定相机渲染 3DGS 的训练结果')
     commands = parser.add_subparsers(dest='command', required=True)
-    for name in ('ring', 'ref'):
+    for name in ('ring', 'ref', 'score'):
         command = commands.add_parser(name)
         command.add_argument('--gs-dir', required=True)
         command.add_argument('--model', required=True)
@@ -220,13 +265,18 @@ def main():
         command.add_argument('--out-dir', required=True)
         if name == 'ring':
             command.add_argument('--config', required=True)
-        else:
+        elif name == 'ref':
             command.add_argument('--frame', required=True)
+        else:
+            command.add_argument('--sparse', help='模型目录（默认 <数据集>\\sparse\\0）')
+            command.add_argument('--min-psnr', type=float, required=True)
     args = parser.parse_args()
     if args.command == 'ring':
         run_ring(args)
-    else:
+    elif args.command == 'ref':
         run_ref(args)
+    else:
+        run_score(args)
     print('RENDER_VIEWS_DONE')
     return 0
 
