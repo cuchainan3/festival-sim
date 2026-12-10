@@ -3,12 +3,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Gsplat;
+using FestivalSIM.Interaction.EditorTools;
 using Unity.XR.CoreUtils;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using UnityEngine.XR.Interaction.Toolkit.Locomotion;
 using Object = UnityEngine.Object;
 
 namespace FestivalSIM.Splat.EditorTools
@@ -34,8 +34,7 @@ namespace FestivalSIM.Splat.EditorTools
         const float FocusMinOpacity = 0.5f;
 
         // XRI Starter Assets 的 XR Origin (XR Rig) 预制体，与录制场景用的同一个
-        const string XrOriginPrefabGuid = "f6336ac4ac8b4d34bc5072418cdc62a0";
-        const string AssetGuidProperty = "m_assetGuid";
+        public const string XrOriginPrefabGuid = "f6336ac4ac8b4d34bc5072418cdc62a0";
 
         /// <summary>
         /// 批处理入口：-executeMethod FestivalSIM.Splat.EditorTools.SplatViewerSceneBuilder.BuildBatch
@@ -66,23 +65,14 @@ namespace FestivalSIM.Splat.EditorTools
             Debug.Log("[SplatViewer] 焦点深度 " + focusDepth + "，平均相机 " + frame.Position + "，上 " + frame.Up + "，前 " + frame.Forward);
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            XROrigin origin = CreateXrOrigin(scene);
-
-            // 3DGS 和 ReGS 都在黑色背景上训练、渲染，背景也用黑色
-            Camera camera = origin.Camera;
-            camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = Color.black;
+            XROrigin origin = XrRigBuilder.Create(XrOriginPrefabGuid, scene);
+            SplatSceneUtility.UseBlackBackground(origin.Camera);
 
             for (int i = 0; i < SplatNames.Length; i++)
             {
-                GsplatAsset asset = AssetDatabase.LoadAssetAtPath<GsplatAsset>(SplatImportCommand.PlyPath(SplatNames[i]));
-                if (asset == null)
-                {
-                    throw new InvalidOperationException("没有导入 " + SplatNames[i] + "；先运行 SplatImportCommand.ImportBatch");
-                }
-
+                GsplatAsset asset = SplatSceneUtility.LoadAsset(SplatNames[i]);
                 SplatPlacement.Placement placement = SplatPlacement.Compute(frame, focusDepth, FocusTargets[i], TargetDistance, FacingYaws[i]);
-                CreateSplat(scene, SplatNames[i], asset, placement);
+                SplatSceneUtility.CreateSplat(scene, SplatNames[i], asset, placement.Position, placement.Rotation, placement.Scale);
                 Debug.Log("[SplatViewer] " + SplatNames[i] + "：旋转 " + placement.Rotation.eulerAngles + "，缩放 " + placement.Scale + "，位置 " + placement.Position);
             }
 
@@ -129,49 +119,6 @@ namespace FestivalSIM.Splat.EditorTools
         {
             (float x, float y, float z) = GsplatUtils.AxisSigns(coordinates);
             return new Vector3(x, y, z);
-        }
-
-        static void CreateSplat(Scene scene, string name, GsplatAsset asset, SplatPlacement.Placement placement)
-        {
-            GameObject splat = new GameObject(name);
-            SceneManager.MoveGameObjectToScene(splat, scene);
-            splat.transform.SetPositionAndRotation(placement.Position, placement.Rotation);
-            splat.transform.localScale = Vector3.one * placement.Scale;
-
-            GsplatRenderer renderer = splat.AddComponent<GsplatRenderer>();
-            renderer.GsplatAsset = asset;
-            renderer.SHDegree = 3;
-            renderer.GammaToLinear = false;
-
-            // 插件在 Inspector 里指定资产时记下它的 GUID，重新导入后靠它刷新；脚本赋值时照样记上
-            if (AssetDatabase.TryGetGUIDAndLocalFileIdentifier(asset, out string guid, out long _))
-            {
-                SerializedObject serialized = new SerializedObject(renderer);
-                serialized.FindProperty(AssetGuidProperty).stringValue = guid;
-                serialized.ApplyModifiedPropertiesWithoutUndo();
-            }
-        }
-
-        static XROrigin CreateXrOrigin(Scene scene)
-        {
-            string path = AssetDatabase.GUIDToAssetPath(XrOriginPrefabGuid);
-            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-            if (prefab == null)
-            {
-                throw new InvalidOperationException("找不到 XR Origin 预制体，GUID " + XrOriginPrefabGuid);
-            }
-
-            GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
-            XROrigin origin = instance.GetComponent<XROrigin>();
-            origin.RequestedTrackingOriginMode = XROrigin.TrackingOriginMode.Floor;
-
-            // 只看不走：VIVE 手柄的触控板默认绑着移动和转向，全部移动方式都关掉
-            foreach (LocomotionProvider provider in instance.GetComponentsInChildren<LocomotionProvider>(true))
-            {
-                provider.enabled = false;
-            }
-
-            return origin;
         }
     }
 }
