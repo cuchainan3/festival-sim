@@ -25,18 +25,19 @@
 | `fetch_data.py` | 下载并整理 LLFF flower 和 Ref-NPR 的参考图，检查两边都读得出，写数据清单；`--verify` 按清单重算哈希 |
 | `run_flower.ps1` | 跑 flower 流程的一步（`3dgs`、`ref`、`regs`、`render`），每步按退出码、产物和日志里的结束标记判断成败 |
 | `make_ref_view.py` | 由 `run_flower.ps1 -Step ref` 调用：重建 ReGS 要的参考视角，渲染螺旋路径的每一帧和参考图比边缘，留下对齐检查图 |
-| `check_flower.py` | 由 `run_flower.ps1` 调用，检查每一步的产物：训练日志的结束标记和 PSNR、ReGS 能否读入检查点、参考视角对不对得上、渲染图齐不齐 |
+| `check_flower.py` | 由 `run_flower.ps1` 调用，检查每一步的产物：训练日志的结束标记和 PSNR、ReGS 能否读入检查点、参考视角对不对得上、渲染图齐不齐；前两项 B311 也用（`train-log --split train` 看训练视角） |
 | `image_metrics.py` | 几个图像度量：清晰度（拉普拉斯方差）、边缘图、相关系数；抽帧和参考视角核对共用 |
 | `setup_colmap.ps1` | 下载 COLMAP 和词汇树、核对哈希、解压到数据目录的 `tools\`；`-Probe` 用几帧走一遍 COLMAP 全流程 |
-| `b311.json` | B311 的参数：原片子目录、段数、锚帧时长、抽帧窗口（VR 站位那几段另有更短的窗口）、JPEG 质量、载入内存预算、COLMAP 试跑用哪一段 |
-| `run_b311.ps1` | 跑 B311 流程的一步（`frames`、`sfm`、`refine`、`align`、`candidates`），每步按退出码、产物和结束标记判断成败 |
+| `b311.json` | B311 的参数：抽帧（原片子目录、段数、锚帧时长、窗口、JPEG 质量、内存预算）、COLMAP 和筛配对、轨迹、各步检查的门槛、对齐、候选、训练、环视图、参考视角 |
+| `run_b311.ps1` | 跑 B311 流程的一步（`frames`、`sfm`、`refine`、`align`、`candidates`、`3dgs`、`review`、`ref`），每步按退出码、产物和结束标记判断成败 |
 | `extract_frames.py` | 由 `run_b311.ps1` 调用：从原片挑帧；`measure-load` 按 3DGS 的载入方式量每帧内存；`half` 给训练缩一半的图 |
 | `filter_pairs.py` | 由 `run_b311.ps1 -Step sfm` 调用：建模前筛掉配错的对（画面转了半圈才配上的、和骨架模型对不上的）；`self-test` 自测 |
 | `trajectory.py` | 由 `run_b311.ps1 -Step refine` 调用：按每段的相机轨迹找摆错位置的帧，列成删除名单；`self-test` 自测 |
 | `align_world.py` | 由 `run_b311.ps1 -Step align` 调用：算把 COLMAP 模型摆进教室世界坐标的相似变换，写变换文件、`alignment.json` 和俯视图；`self-test` 子命令用造出来的教室自测 |
 | `ref_candidates.py` | 由 `run_b311.ps1 -Step candidates` 调用：参考视角候选的打分、筛选和缩略图 |
+| `render_views.py` | 由 `run_b311.ps1 -Step review`、`ref` 调用，在原版 3DGS 工作副本里渲染训练结果：记号处的环视图；导出参考视角的原图、渲染图、相机参数和边缘叠图 |
 | `colmap_model.py` | 读 COLMAP 的文本模型（相机、图像、三维点），四元数转旋转、相机中心 |
-| `check_b311.py` | 检查 B311 每一步的产物：抽帧（`frames`）、COLMAP 试跑（`probe`）、建模（`sfm`）、弱帧名单（`weak`）、平差（`refine`）、对齐（`align`）、数据集（`dataset`，在原版 3DGS 工作副本里读） |
+| `check_b311.py` | 检查 B311 每一步的产物：抽帧（`frames`）、COLMAP 试跑（`probe`）、建模（`sfm`）、弱帧名单（`weak`）、平差（`refine`）、对齐（`align`）、数据集（`dataset`，在原版 3DGS 工作副本里读）、环视图（`review`）、参考视角（`ref`） |
 | `patches/` | 对第三方代码的全部改动，按仓库分目录 |
 
 ## 怎么跑
@@ -102,7 +103,13 @@
 
 7. 参考视角候选：`run_b311.ps1 -Step candidates`，输出在 `data\refs\b311\candidates\`（`candidates.jpg` 拼图、`candidates.csv` 打分表）。
 
-已有输出时这几步都要加 `-Force` 才重跑（候选每次都重建）。
+8. 3DGS 训练：`run_b311.ps1 -Step 3dgs`，输出在 `output\3dgs\b311\`，会占满显卡、约用 49 GB 内存（图片放在内存里）。用 `images_2` 训练 30000 次，全部帧参与训练，日志里的 PSNR 是 5 个训练视角的，低于 23 dB 判失败。完整日志在 `logs\run_b311-3dgs.log`，`scene-steps.log` 里记显存和内存的峰值。
+
+9. 环视图：`run_b311.ps1 -Step review`，输出在 `review\b311\`，一两分钟。站在记号上方 1.6 米，每 45 度、俯仰 −20、0、20 度各一张，共 24 张；`ring_overview.jpg` 是总览（每行一个俯仰，从左到右朝向 0～315 度，0 度朝 +Z）。
+
+10. 参考视角导出：先在 `b311.json` 的 `reference.frame` 填挑中的帧（例如 `0652_00229.jpg`），再 `run_b311.ps1 -Step ref`，输出在 `data\refs\b311\view\`：`ref_photo.jpg`（去畸变的原图，给画参考图的同学照着画）、`ref_render.png`（同一相机的渲染图）、`ref_camera.json`（相机参数，含 Unity 坐标里的位置和朝向）、`ref_check.png`（原图的边缘红、渲染图的绿，重合处发黄）。渲染图和原图的边缘相关低于 0.5 判失败。
+
+已有输出时这几步都要加 `-Force` 才重跑（候选和环视图每次都重建）。
 
 Python 脚本从 `scene_env.ps1` 设的环境变量 `SCENE_DATA_ROOT` 取数据目录，所以要在加载过它的 PowerShell 里运行；也可以用 `--data-root` 直接给。
 
@@ -152,9 +159,9 @@ Python 脚本从 `scene_env.ps1` 设的环境变量 `SCENE_DATA_ROOT` 取数据�
 
 - `logs\source-trees.txt`：最近一次准备的源码树哈希。
 
-- `logs\run_flower-<步骤>-<运行名>.log`：`run_flower.ps1` 各步训练、渲染的完整输出（参考视角一步只有一份，叫 `run_flower-ref.log`）；同名的 `-gpu.csv` 是运行期间每秒的整卡显存。
+- `logs\run_flower-<步骤>-<运行名>.log`：`run_flower.ps1` 各步训练、渲染的完整输出（参考视角一步只有一份，叫 `run_flower-ref.log`）；同名的 `-gpu.csv` 是运行期间每秒的整卡显存和整机已用内存（MB，逗号分隔）。
 
-- `logs\run_b311-frames.log`、`run_b311-load.log`：抽帧和量内存的完整输出；`logs\colmap_probe.json`：COLMAP 试跑每步的参数、用时、成败和检查结果，各步的 COLMAP 日志在 `data\b311\colmap_probe\` 下。
+- `logs\run_b311-<步骤>.log`：B311 各步的完整输出（COLMAP 各子命令、对齐、候选、训练、渲染各一份）；`run_b311-3dgs-usage.csv` 是训练期间每秒的显存和内存；`logs\colmap_probe.json`：COLMAP 试跑每步的参数、用时、成败和检查结果，各步的 COLMAP 日志在 `data\b311\colmap_probe\` 下。
 
 - 其他命令的完整输出打在控制台；要留存时自己重定向到文件。
 
