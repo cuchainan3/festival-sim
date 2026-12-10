@@ -1,14 +1,16 @@
 ﻿# 跑 B311 重建流程的一步；每步按退出码、预期产物和结束标记判断成败
-# 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm|refine|align|candidates|3dgs> [-Workers N] [-Mapper global|incremental] [-ReuseMatches] [-Force]
+# 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm|refine|align|candidates|3dgs|review|ref> [-Workers N] [-Mapper global|incremental] [-ReuseMatches] [-Force]
 # frames：从原片抽帧到 data\b311\frames，检查，按 3DGS 的载入方式量内存；前后核对原片没被改动
 # sfm：COLMAP 提特征、配对（同段相邻、画面相似、锚帧两两）；筛掉配错的对（转了半圈的、和骨架模型对不上的）再建模到 data\b311\colmap，检查注册情况和倒着放的帧；前后核对帧没被改动
 # refine：按轨迹去掉摆错位置的帧，去掉误差大的三维点、整体平差，再去掉三维点观测太少（位置约束不住）的帧，到 data\b311\colmap\refined，检查误差
 # align：算到世界坐标的变换，套到模型上，去畸变到 data\b311\dataset，另存缩小一半的 images_2，检查对齐和 3DGS 读得进
 # candidates：参考视角候选的打分和缩略图，到 data\refs\b311\candidates
 # 3dgs：原版 3DGS 用 images_2 训练到 output\3dgs\b311，查训练日志和检查点（ReGS 读得进），前后核对数据集没被改动
+# review：在记号上方眼高处渲染一圈环视图和总览，到 review\b311
+# ref：按 b311.json 的 reference.frame 导出参考视角的原图、渲染图、相机参数、边缘叠图，到 data\refs\b311\view
 # -Force：输出已存在时删掉重跑；-Mapper：建模用全局（默认）还是增量；-ReuseMatches：sfm 沿用已有的特征和配对，只重新筛对和建模
 param(
-    [Parameter(Mandatory)][ValidateSet('frames', 'sfm', 'refine', 'align', 'candidates', '3dgs')][string]$Step,
+    [Parameter(Mandatory)][ValidateSet('frames', 'sfm', 'refine', 'align', 'candidates', '3dgs', 'review', 'ref')][string]$Step,
     [int]$Workers = 6,
     [ValidateSet('global', 'incremental')][string]$Mapper = 'global',
     [switch]$ReuseMatches,
@@ -35,6 +37,7 @@ $RefRoot = Join-Path $SceneDataRoot 'data\refs'
 $OutputRoot = Join-Path $SceneDataRoot 'output'
 $ModelDir = Join-Path $OutputRoot '3dgs\b311'
 $RegsDir = Join-Path $SceneWorkDir 'ReGS'
+$ReviewRoot = Join-Path $SceneDataRoot 'review'
 
 # 输出被管道接走时 Python 会攒着不打、tqdm 会刷得太勤；这两项只影响输出
 $env:PYTHONUNBUFFERED = '1'
@@ -421,6 +424,50 @@ function Invoke-Train3dgs {
     }
 }
 
+function Invoke-RenderViews {
+    # render_views.py 在原版 3DGS 工作副本里渲染训练结果；Command 是子命令，Arguments 是它自己的参数
+    param(
+        [Parameter(Mandatory)][string]$Command,
+        [Parameter(Mandatory)][string[]]$Arguments,
+        [Parameter(Mandatory)][string]$Name
+    )
+    $iterations = [int]$B311.train.iterations
+    Assert-Exists -Paths @((Join-Path $ModelDir "point_cloud\iteration_$iterations\point_cloud.ply")) -Hint '；先跑 -Step 3dgs'
+    Invoke-Python -WorkDir $GsDir -LogPath (Join-Path $SceneLogsDir "run_b311-$Name.log") -ArgumentList (@(
+        (Join-Path $PSScriptRoot 'render_views.py'), $Command, '--gs-dir', $GsDir, '--model', $ModelDir,
+        '--iteration', "$iterations", '--dataset', $DatasetDir) + $Arguments)
+}
+
+function Invoke-Review {
+    $out = New-StepOutput -Path (Join-Path $ReviewRoot 'b311') -Root $ReviewRoot -Replace
+    Invoke-SceneStep -Script $ScriptName -Step 'review-render' -Action {
+        Invoke-RenderViews -Name 'review' -Command 'ring' -Arguments @('--config', $Config, '--out-dir', $out)
+        $out
+    }
+    Invoke-SceneStep -Script $ScriptName -Step 'review-check' -Action {
+        Invoke-Native -FilePath $ScenePython -ArgumentList @(
+            (Join-Path $PSScriptRoot 'check_b311.py'), 'review', '--config', $Config, '--review-dir', $out, '--dataset', $DatasetDir)
+        Join-Path $out 'ring_overview.jpg'
+    }
+}
+
+function Invoke-Reference {
+    $frame = [string]$B311.reference.frame
+    if (-not $frame) {
+        throw '先在 b311.json 的 reference.frame 填挑中的帧（例如 0652_00229.jpg）'
+    }
+    $out = New-StepOutput -Path (Join-Path $RefRoot 'b311\view') -Root $RefRoot -Force:$Force
+    Invoke-SceneStep -Script $ScriptName -Step 'ref-export' -Action {
+        Invoke-RenderViews -Name 'ref' -Command 'ref' -Arguments @('--frame', $frame, '--out-dir', $out)
+        $frame
+    }
+    Invoke-SceneStep -Script $ScriptName -Step 'ref-check' -Action {
+        Invoke-Native -FilePath $ScenePython -ArgumentList @(
+            (Join-Path $PSScriptRoot 'check_b311.py'), 'ref', '--config', $Config, '--ref-dir', $out, '--dataset', $DatasetDir)
+        $out
+    }
+}
+
 switch ($Step) {
     'frames' { Invoke-ExtractFrames }
     'sfm' { Invoke-Sfm }
@@ -428,6 +475,8 @@ switch ($Step) {
     'align' { Invoke-Align }
     'candidates' { Invoke-Candidates }
     '3dgs' { Invoke-Train3dgs }
+    'review' { Invoke-Review }
+    'ref' { Invoke-Reference }
 }
 
 'RUN_B311_{0}_DONE' -f $Step.ToUpper()

@@ -63,6 +63,18 @@
     "iterations": 30000,
     "min_train_psnr": 23
   },
+  "review": {
+    "eye_height_m": 1.6,
+    "yaw_step_deg": 45,
+    "pitches_deg": [-20, 0, 20],
+    "thumb_width": 480,
+    "dark_level": 8,
+    "max_dark_fraction": 0.5
+  },
+  "reference": {
+    "frame": "",
+    "min_edge_corr": 0.5
+  },
   "probe": {
     "segment": "0621",
     "frames": 30

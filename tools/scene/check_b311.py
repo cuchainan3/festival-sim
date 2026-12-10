@@ -19,6 +19,11 @@
         按 alignment.json 查对齐的判据；再读套过变换的模型（model_text），核对锚帧确实落在原点附近、离地高度对得上
     python check_b311.py dataset --dataset <数据集> --gs-dir <3DGS 工作副本> --expected <注册数>
         在 3DGS 工作副本里用 readColmapSceneInfo 读 images_2，相机数等于注册数；images_2 和 images 张数相同、尺寸是一半
+    python check_b311.py review --config b311.json --review-dir <复核目录> --dataset <数据集>
+        环视图张数齐、尺寸和训练图一样、每张近黑的像素不超过 max_dark_fraction（相机落到墙外或地下时会大片空白），总览在
+    python check_b311.py ref --config b311.json --ref-dir <参考视角目录> --dataset <数据集>
+        四个文件齐、帧是 reference.frame 那张；原图和数据集里的一样，渲染图和 images_2 同尺寸，
+        两者的边缘相关不低于 min_edge_corr，且和 ref_camera.json 里记的相符
 通过时最后一行打印 CHECK_B311_OK；失败以非零退出码结束。
 """
 
@@ -379,6 +384,78 @@ def check_refine(args):
         raise RuntimeError(f'{len(problems)} 个问题')
 
 
+def check_review(args):
+    import cv2
+
+    from render_views import ring_name
+
+    with open(args.config, encoding='utf-8') as stream:
+        options = json.load(stream)['review']
+    sample = sorted(name for name in os.listdir(os.path.join(args.dataset, 'images_2')) if name.lower().endswith('.jpg'))[0]
+    expected = cv2.imread(os.path.join(args.dataset, 'images_2', sample), cv2.IMREAD_GRAYSCALE).shape
+    problems = []
+    dark = {}
+    for pitch in options['pitches_deg']:
+        for yaw in range(0, 360, int(options['yaw_step_deg'])):
+            name = ring_name(yaw, int(pitch))
+            image = cv2.imread(os.path.join(args.review_dir, name), cv2.IMREAD_GRAYSCALE)
+            if image is None:
+                problems.append(f'缺 {name}')
+                continue
+            if image.shape != expected:
+                problems.append(f'{name} 的尺寸 {image.shape} 和训练图 {expected} 不一样')
+            dark[name] = float((image <= options['dark_level']).mean())
+            if dark[name] > options['max_dark_fraction']:
+                problems.append(f'{name} 近黑的像素占 {dark[name]:.0%}')
+    if not os.path.isfile(os.path.join(args.review_dir, 'ring_overview.jpg')):
+        problems.append('缺总览 ring_overview.jpg')
+    if dark:
+        worst = max(dark, key=dark.get)
+        print(f'环视图 {len(dark)} 张；近黑像素的比例平均 {np.mean(list(dark.values())):.1%}，最多 {dark[worst]:.1%}（{worst}）')
+    if problems:
+        for problem in problems:
+            print('问题：' + problem)
+        raise RuntimeError(f'{len(problems)} 个问题')
+
+
+def check_ref(args):
+    import filecmp
+
+    import cv2
+
+    import image_metrics
+
+    with open(args.config, encoding='utf-8') as stream:
+        options = json.load(stream)['reference']
+    names = ['ref_photo.jpg', 'ref_render.png', 'ref_camera.json', 'ref_check.png']
+    missing = [name for name in names if not os.path.isfile(os.path.join(args.ref_dir, name))]
+    if missing:
+        raise RuntimeError('缺 ' + '、'.join(missing))
+    with open(os.path.join(args.ref_dir, 'ref_camera.json'), encoding='utf-8') as stream:
+        info = json.load(stream)
+    frame = info['frame']
+    problems = []
+    if frame != options['frame']:
+        problems.append(f'导出的是 {frame}，b311.json 里填的是 {options["frame"]}')
+    if not filecmp.cmp(os.path.join(args.ref_dir, 'ref_photo.jpg'), os.path.join(args.dataset, 'images', frame), shallow=False):
+        problems.append('ref_photo.jpg 和数据集里的原图不一样')
+    half = cv2.imread(os.path.join(args.dataset, 'images_2', frame))
+    render = cv2.imread(os.path.join(args.ref_dir, 'ref_render.png'))
+    if render.shape != half.shape:
+        problems.append(f'渲染图的尺寸 {render.shape} 和训练图 {half.shape} 不一样')
+    else:
+        correlation = image_metrics.correlation(image_metrics.edge_map(half), image_metrics.edge_map(render))
+        print(f'参考视角 {frame}：渲染图和原图的边缘相关 {correlation:.3f}（门槛 {options["min_edge_corr"]}）')
+        if correlation < options['min_edge_corr']:
+            problems.append(f'边缘相关 {correlation:.3f} 低于 {options["min_edge_corr"]}')
+        if abs(correlation - info['edge_correlation']) > 1e-3:
+            problems.append(f'ref_camera.json 里记的边缘相关 {info["edge_correlation"]} 和重算的 {correlation:.4f} 不一样')
+    if problems:
+        for problem in problems:
+            print('问题：' + problem)
+        raise RuntimeError(f'{len(problems)} 个问题')
+
+
 def main():
     parser = argparse.ArgumentParser(description='检查 B311 流程的产物')
     sub = parser.add_subparsers(dest='command', required=True)
@@ -411,6 +488,14 @@ def main():
     dataset.add_argument('--dataset', required=True)
     dataset.add_argument('--gs-dir', required=True)
     dataset.add_argument('--expected', type=int, required=True)
+    review = sub.add_parser('review')
+    review.add_argument('--config', required=True)
+    review.add_argument('--review-dir', required=True)
+    review.add_argument('--dataset', required=True)
+    ref = sub.add_parser('ref')
+    ref.add_argument('--config', required=True)
+    ref.add_argument('--ref-dir', required=True)
+    ref.add_argument('--dataset', required=True)
     args = parser.parse_args()
     if args.command == 'frames':
         check_frames(args)
@@ -424,6 +509,10 @@ def main():
         check_refine(args)
     elif args.command == 'align':
         check_align(args)
+    elif args.command == 'review':
+        check_review(args)
+    elif args.command == 'ref':
+        check_ref(args)
     else:
         check_dataset(args)
     print('CHECK_B311_OK')
