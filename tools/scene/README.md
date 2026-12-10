@@ -34,7 +34,7 @@
 | `filter_pairs.py` | 由 `run_b311.ps1 -Step sfm` 调用：建模前筛掉配错的对（画面转了半圈才配上的、和骨架模型对不上的）；`self-test` 自测 |
 | `trajectory.py` | 由 `run_b311.ps1 -Step refine` 调用：按每段的相机轨迹找摆错位置的帧，列成删除名单；`self-test` 自测 |
 | `align_world.py` | 由 `run_b311.ps1 -Step align` 调用：算把 COLMAP 模型摆进教室世界坐标的相似变换，写变换文件、`alignment.json` 和俯视图；`self-test` 子命令用造出来的教室自测 |
-| `ref_candidates.py` | 由 `run_b311.ps1 -Step candidates` 调用：从 VR 站位三段参加了正式训练的帧里，按朝向每格挑一张参考视角候选（打分、筛选、缩略图） |
+| `ref_candidates.py` | 由 `run_b311.ps1 -Step candidates` 调用：从 VR 站位三圈参加了正式训练的帧里，每圈每个方向挑一张最清楚的参考视角候选，出缩略图、总览和打分表 |
 | `render_views.py` | 由 `run_b311.ps1` 的 `prune`、`3dgs`、`review`、`ref` 调用，在原版 3DGS 工作副本里渲染训练结果：按每张帧自己的相机逐帧打分（`score`）；记号处的环视图（`ring`）；导出参考视角的原图、渲染图、相机参数和边缘叠图（`ref`） |
 | `colmap_model.py` | 读 COLMAP 的文本模型（相机、图像、三维点），四元数转旋转、相机中心 |
 | `check_b311.py` | 检查 B311 每一步的产物：抽帧（`frames`）、COLMAP 试跑（`probe`）、建模（`sfm`）、弱帧名单（`weak`）、平差（`refine`）、对齐（`align`）、数据集（`dataset`，在原版 3DGS 工作副本里读）、环视图（`review`）、参考视角（`ref`） |
@@ -110,8 +110,8 @@
 8. 环视图：`run_b311.ps1 -Step review`，输出在 `review\b311\`，一两分钟。站在记号上方 1.6 米，每 45 度、俯仰 −20、0、20 度各一张，共 24 张；`ring_overview.jpg` 是总览（每行一个俯仰，从左到右朝向 0～315 度，0 度朝 +Z）。
 
 9. 参考视角候选：`run_b311.ps1 -Step candidates`，要先跑完 `3dgs`，输出在 `data\refs\b311\candidates\`（`candidates.jpg` 拼图、`candidates.csv` 打分表），几十秒。
-   - 只看 VR 站位三段（玩家实际看到的视角）里参加了正式训练、逐帧 PSNR 不低于 25 dB 的帧。
-   - 按水平朝向每 45 度一格（0 度朝标志物），每格取地面覆盖最多、看得清的一张，最多 8 张。
+   - 只看 VR 站位三圈（玩家实际看到的视角）里参加了正式训练、逐帧 PSNR 不低于 24 dB 的帧。
+   - 按水平朝向每 45 度一格（0 度朝标志物），每圈每格取最清楚、可读的一张，最多 24 张；`candidates.jpg` 每行一圈（平视、向下、向上），从左到右是正前、右前……左前。
 
 10. 参考视角导出：先在 `b311.json` 的 `reference.frame` 填挑中的帧（例如 `0635_00050.jpg`），再 `run_b311.ps1 -Step ref`，输出在 `data\refs\b311\view\`：`ref_photo.jpg`（去畸变的原图，给画参考图的同学照着画）、`ref_render.png`（同一相机的渲染图）、`ref_camera.json`（相机参数，含 Unity 坐标里的位置和朝向）、`ref_check.png`（原图的边缘红、渲染图的绿，重合处发黄）。渲染图和原图的边缘相关低于 0.5 判失败。
 

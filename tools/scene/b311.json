@@ -48,8 +48,7 @@
     "side_evidence_tolerance": 0.15
   },
   "candidates": {
-    "cell_m": 0.25,
-    "min_view_psnr": 25,
+    "min_view_psnr": 24,
     "max_clipped_fraction": 0.05,
     "low_texture_edge": 0.02,
     "max_low_texture_fraction": 0.6,
