@@ -1,8 +1,8 @@
 ﻿# 跑 B311 重建流程的一步；每步按退出码、预期产物和结束标记判断成败
 # 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm|refine|align|candidates> [-Workers N] [-Mapper global|incremental] [-ReuseMatches] [-Force]
 # frames：从原片抽帧到 data\b311\frames，检查，按 3DGS 的载入方式量内存；前后核对原片没被改动
-# sfm：COLMAP 提特征、配对（同段相邻、画面相似、锚帧两两），去掉画面转了半圈才配上的对，建模到 data\b311\colmap，检查注册情况和倒着放的帧；前后核对帧没被改动
-# refine：去掉误差大的三维点、整体平差，再去掉三维点观测太少（位置约束不住）的帧，到 data\b311\colmap\refined，检查误差
+# sfm：COLMAP 提特征、配对（同段相邻、画面相似、锚帧两两）；筛掉配错的对（转了半圈的、和骨架模型对不上的）再建模到 data\b311\colmap，检查注册情况和倒着放的帧；前后核对帧没被改动
+# refine：按轨迹去掉摆错位置的帧，去掉误差大的三维点、整体平差，再去掉三维点观测太少（位置约束不住）的帧，到 data\b311\colmap\refined，检查误差
 # align：算到世界坐标的变换，套到模型上，去畸变到 data\b311\dataset，另存缩小一半的 images_2，检查对齐和 3DGS 读得进
 # candidates：参考视角候选的打分和缩略图，到 data\refs\b311\candidates
 # -Force：输出已存在时删掉重跑；-Mapper：建模用全局（默认）还是增量；-ReuseMatches：sfm 沿用已有的特征和配对，只重新筛对和建模
@@ -89,6 +89,15 @@ function Invoke-ExtractFrames {
     }
 }
 
+function Invoke-FilterPairs {
+    # 筛对的一步：filter_pairs.py 的子命令和参数；返回报告里的一句话
+    param([Parameter(Mandatory)][string[]]$Arguments)
+    $report = $Arguments[[Array]::IndexOf($Arguments, '--report') + 1]
+    Invoke-Native -FilePath $ScenePython -LogPath (Join-Path $SceneLogsDir "run_b311-pairs-$($Arguments[0]).log") -ArgumentList (
+        @((Join-Path $PSScriptRoot 'filter_pairs.py'), $Arguments[0], '--config', $Config) + $Arguments[1..($Arguments.Count - 1)])
+    (Get-Content -LiteralPath $report -Raw -Encoding UTF8 | ConvertFrom-Json).summary
+}
+
 function Invoke-Sfm {
     Assert-Exists -Paths @($SceneColmapExe, $SceneVocabTree) -Hint '；先运行 setup_colmap.ps1'
     Assert-Exists -Paths @((Join-Path $FramesDir 'frames.csv')) -Hint '；先跑 -Step frames'
@@ -97,7 +106,8 @@ function Invoke-Sfm {
         # 配对要二十多分钟，换建模方式时沿用；只删掉旧的筛对和建模结果
         $dir = $ColmapDir
         Assert-Exists -Paths @((Join-Path $dir 'database.db')) -Hint '；没有已有的配对，去掉 -ReuseMatches'
-        foreach ($name in @('database_filtered.db', 'rotated_pairs.json', 'sparse', 'text')) {
+        foreach ($name in @('database_filtered.db', 'rotated_pairs.json', 'skeleton', 'database_gated.db', 'gated_pairs.json',
+                'sparse', 'text')) {
             $old = Join-Path $dir $name
             if (Test-Path -LiteralPath $old) {
                 Remove-Item -LiteralPath (Assert-UnderRoot -Path $old -Root $dir) -Recurse -Force
@@ -109,6 +119,8 @@ function Invoke-Sfm {
     }
     $database = Join-Path $dir 'database.db'
     $filteredDatabase = Join-Path $dir 'database_filtered.db'
+    $gatedDatabase = Join-Path $dir 'database_gated.db'
+    $skeletonDir = Join-Path $dir 'skeleton'
     $sparse = Join-Path $dir 'sparse'
     $colmap = $B311.colmap
 
@@ -154,19 +166,49 @@ function Invoke-Sfm {
                 '--match_type', 'pairs', '--FeatureMatching.use_gpu', '1')
         }
     }
+    # 教室里成排的桌椅到处一样，画面相似配对会把不同地方的帧配在一起；分三步筛掉配错的对，每步都在数据库副本里删，原数据库不动
     Invoke-SceneStep -Script $ScriptName -Step 'sfm-filter-rotated' -Action {
-        # 云台拍的画面不会转半圈；内点特征方向差半圈的对多半是对称、重复的图案配错了，留着会让一部分帧倒着进模型
-        # 在数据库的副本里删掉这些对，原数据库不动
-        Invoke-Native -FilePath $ScenePython -LogPath (Join-Path $SceneLogsDir 'run_b311-filter-pairs.log') -ArgumentList @(
-            (Join-Path $PSScriptRoot 'filter_pairs.py'), 'filter', '--config', $Config, '--database', $database,
-            '--output', $filteredDatabase, '--report', (Join-Path $dir 'rotated_pairs.json'))
-        (Get-Content -LiteralPath (Join-Path $dir 'rotated_pairs.json') -Raw -Encoding UTF8 | ConvertFrom-Json).summary
+        # 云台拍的画面不会转半圈；内点特征方向差半圈的对删掉，留着会让一部分帧倒着进模型
+        Invoke-FilterPairs -Arguments @('rotated', '--database', $database, '--output', $filteredDatabase,
+            '--report', (Join-Path $dir 'rotated_pairs.json'))
+    }
+    Invoke-SceneStep -Script $ScriptName -Step 'sfm-skeleton' -Action {
+        # 只用同段相邻和锚帧两两的对建骨架模型：每段的轨迹不会被别处相像的画面带走，只是会慢慢偏
+        New-Item -ItemType Directory -Path $skeletonDir | Out-Null
+        $skeletonDatabase = Join-Path $skeletonDir 'database.db'
+        Invoke-FilterPairs -Arguments @('skeleton', '--frames-dir', $FramesDir, '--database', $filteredDatabase,
+            '--output', $skeletonDatabase, '--report', (Join-Path $skeletonDir 'skeleton_pairs.json')) | Out-Null
+        $skeletonSparse = Join-Path $skeletonDir 'sparse'
+        New-Item -ItemType Directory -Path $skeletonSparse | Out-Null
+        Invoke-Colmap -Name 'sfm-skeleton-mapper' -ArgumentList @(
+            'global_mapper', '--database_path', $skeletonDatabase, '--image_path', $FramesDir, '--output_path', $skeletonSparse)
+        # 拿注册最多的那个模型来核对；images.bin 的大小随注册的帧数涨，用它挑
+        $largest = @(Get-ChildItem -LiteralPath $skeletonSparse -Directory |
+                Sort-Object { (Get-Item -LiteralPath (Join-Path $_.FullName 'images.bin')).Length } -Descending)[0]
+        $skeletonText = Join-Path $skeletonDir 'text'
+        New-Item -ItemType Directory -Path $skeletonText | Out-Null
+        Invoke-Native -FilePath $SceneColmapExe -ArgumentList @(
+            'model_converter', '--input_path', $largest.FullName, '--output_path', $skeletonText, '--output_type', 'TXT')
+        # 核对离得远不远要用米，先按对齐的办法估出骨架的比例（只算变换，不套用）
+        $skeletonAlignment = Join-Path $skeletonDir 'alignment'
+        New-Item -ItemType Directory -Path $skeletonAlignment | Out-Null
+        Invoke-Native -FilePath $ScenePython -LogPath (Join-Path $SceneLogsDir 'run_b311-skeleton-align.log') -ArgumentList @(
+            (Join-Path $PSScriptRoot 'align_world.py'), 'align', '--config', $Config, '--frames-dir', $FramesDir,
+            '--model', $skeletonText, '--out-dir', $skeletonAlignment)
+        '模型 {0}，比例 {1:N4} 米/单位' -f $largest.Name, (Get-Content -LiteralPath (Join-Path $skeletonAlignment 'alignment.json') -Raw -Encoding UTF8 | ConvertFrom-Json).scale
+    }
+    Invoke-SceneStep -Script $ScriptName -Step 'sfm-gate' -Action {
+        # 其余的对拿骨架核对：离得太远、相对转角对不上、有一张不在骨架里的删掉
+        $scale = (Get-Content -LiteralPath (Join-Path $skeletonDir 'alignment\alignment.json') -Raw -Encoding UTF8 | ConvertFrom-Json).scale
+        Invoke-FilterPairs -Arguments @('gate', '--frames-dir', $FramesDir, '--database', $filteredDatabase,
+            '--reference', (Join-Path $skeletonDir 'text'), '--scale', ([string]$scale), '--output', $gatedDatabase,
+            '--report', (Join-Path $dir 'gated_pairs.json'))
     }
     Invoke-SceneStep -Script $ScriptName -Step "sfm-mapper-$Mapper" -Action {
         New-Item -ItemType Directory -Path $sparse | Out-Null
         $command = if ($Mapper -eq 'global') { 'global_mapper' } else { 'mapper' }
         Invoke-Colmap -Name "sfm-mapper-$Mapper" -ArgumentList @(
-            $command, '--database_path', $filteredDatabase, '--image_path', $FramesDir, '--output_path', $sparse)
+            $command, '--database_path', $gatedDatabase, '--image_path', $FramesDir, '--output_path', $sparse)
         (@(Get-ChildItem -LiteralPath $sparse -Directory) | ForEach-Object { $_.Name }) -join ','
     }
     Invoke-SceneStep -Script $ScriptName -Step 'sfm-check' -Action {
@@ -196,18 +238,37 @@ function Get-SfmCheck {
 
 function Invoke-Refine {
     $sfm = Get-SfmCheck
+    $trajectoryDir = Join-Path $ColmapDir 'trajectory'
+    $cleaned = Join-Path $ColmapDir 'cleaned'
     $filtered = Join-Path $ColmapDir 'filtered'
     $adjusted = Join-Path $ColmapDir 'adjusted'
     $adjustedText = Join-Path $ColmapDir 'text_adjusted'
     $weakList = Join-Path $ColmapDir 'weak_images.txt'
-    foreach ($path in @($filtered, $adjusted, $adjustedText, $RefinedModel, $RefinedText)) {
+    foreach ($path in @($trajectoryDir, $cleaned, $filtered, $adjusted, $adjustedText, $RefinedModel, $RefinedText)) {
         New-StepOutput -Path $path -Root $ColmapDir -Force:$Force | Out-Null
     }
 
+    Invoke-SceneStep -Script $ScriptName -Step 'refine-trajectory' -Action {
+        # 按每段的轨迹去掉摆错位置的帧：高度不对的、跳出去又跳回来的几帧、远离别的段的整截；要用米，先估一次变换（不套用）
+        $alignment = Join-Path $trajectoryDir 'alignment'
+        New-Item -ItemType Directory -Path $alignment | Out-Null
+        $model = Join-Path $ColmapDir ('text\' + $sfm.chosen)
+        Invoke-Native -FilePath $ScenePython -LogPath (Join-Path $SceneLogsDir 'run_b311-trajectory-align.log') -ArgumentList @(
+            (Join-Path $PSScriptRoot 'align_world.py'), 'align', '--config', $Config, '--frames-dir', $FramesDir,
+            '--model', $model, '--out-dir', $alignment)
+        $list = Join-Path $trajectoryDir 'misplaced_images.txt'
+        Invoke-Native -FilePath $ScenePython -LogPath (Join-Path $SceneLogsDir 'run_b311-trajectory.log') -ArgumentList @(
+            (Join-Path $PSScriptRoot 'trajectory.py'), 'clean', '--config', $Config, '--frames-dir', $FramesDir,
+            '--model', $model, '--sim3', (Join-Path $alignment 'sim3.txt'), '--output', $list,
+            '--report', (Join-Path $trajectoryDir 'trajectory.json'))
+        Invoke-Colmap -Name 'refine-trajectory' -ArgumentList @(
+            'image_deleter', '--input_path', (Join-Path $ColmapDir ('sparse\' + $sfm.chosen)), '--output_path', $cleaned,
+            '--image_names_path', $list)
+        (Get-Content -LiteralPath (Join-Path $trajectoryDir 'trajectory.json') -Raw -Encoding UTF8 | ConvertFrom-Json).summary
+    }
     Invoke-SceneStep -Script $ScriptName -Step 'refine-filter' -Action {
         # 默认的门槛：重投影误差超过 4 像素、三角化夹角小于 1.5 度的点去掉
-        Invoke-Colmap -Name 'refine-filter' -ArgumentList @(
-            'point_filtering', '--input_path', (Join-Path $ColmapDir ('sparse\' + $sfm.chosen)), '--output_path', $filtered)
+        Invoke-Colmap -Name 'refine-filter' -ArgumentList @('point_filtering', '--input_path', $cleaned, '--output_path', $filtered)
     }
     Invoke-SceneStep -Script $ScriptName -Step 'refine-adjust' -Action {
         Invoke-Colmap -Name 'refine-adjust' -ArgumentList @('bundle_adjuster', '--input_path', $filtered, '--output_path', $adjusted)

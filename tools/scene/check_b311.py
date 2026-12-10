@@ -13,7 +13,8 @@
     python check_b311.py weak --config b311.json --model <文本模型> --output <名单>
         列出三维点观测少于 min_image_observations 的帧（位置约束不住），写成 image_deleter 认的名单
     python check_b311.py refine --config b311.json --frames-dir <帧目录> --model <文本模型> --colmap-dir <建模目录>
-        过滤、平差、去掉弱帧之后：注册比例、各段和全部锚帧都在、平均重投影误差、剩下的帧观测够多；写 refine_check.json
+        按轨迹去掉摆错的帧、过滤、平差、去掉弱帧之后：可用的帧不少于 min_usable_ratio、各段和全部锚帧都在、
+        平均重投影误差、剩下的帧观测够多；写 refine_check.json
     python check_b311.py align --config b311.json --frames-dir <帧目录> --alignment-dir <数据集>\\alignment
         按 alignment.json 查对齐的判据；再读套过变换的模型（model_text），核对锚帧确实落在原点附近、离地高度对得上
     python check_b311.py dataset --dataset <数据集> --gs-dir <3DGS 工作副本> --expected <注册数>
@@ -351,8 +352,8 @@ def check_refine(args):
     ratio = len(images) / len(rows)
     weak = [name for name, count in counts.items() if count < limits['min_image_observations']]
     problems = []
-    if ratio < limits['min_registered_ratio']:
-        problems.append(f'可用的帧 {len(images)}/{len(rows)}（{ratio:.1%}）低于 {limits["min_registered_ratio"]:.0%}')
+    if ratio < limits['min_usable_ratio']:
+        problems.append(f'可用的帧 {len(images)}/{len(rows)}（{ratio:.1%}）低于 {limits["min_usable_ratio"]:.0%}')
     if missing:
         problems.append('这些段一张都不剩：' + '、'.join(missing))
     if anchors_missing:
