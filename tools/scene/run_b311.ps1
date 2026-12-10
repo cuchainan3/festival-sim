@@ -1,13 +1,14 @@
 ﻿# 跑 B311 重建流程的一步；每步按退出码、预期产物和结束标记判断成败
-# 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm|refine|align|candidates> [-Workers N] [-Mapper global|incremental] [-ReuseMatches] [-Force]
+# 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm|refine|align|candidates|3dgs> [-Workers N] [-Mapper global|incremental] [-ReuseMatches] [-Force]
 # frames：从原片抽帧到 data\b311\frames，检查，按 3DGS 的载入方式量内存；前后核对原片没被改动
 # sfm：COLMAP 提特征、配对（同段相邻、画面相似、锚帧两两）；筛掉配错的对（转了半圈的、和骨架模型对不上的）再建模到 data\b311\colmap，检查注册情况和倒着放的帧；前后核对帧没被改动
 # refine：按轨迹去掉摆错位置的帧，去掉误差大的三维点、整体平差，再去掉三维点观测太少（位置约束不住）的帧，到 data\b311\colmap\refined，检查误差
 # align：算到世界坐标的变换，套到模型上，去畸变到 data\b311\dataset，另存缩小一半的 images_2，检查对齐和 3DGS 读得进
 # candidates：参考视角候选的打分和缩略图，到 data\refs\b311\candidates
+# 3dgs：原版 3DGS 用 images_2 训练到 output\3dgs\b311，查训练日志和检查点（ReGS 读得进），前后核对数据集没被改动
 # -Force：输出已存在时删掉重跑；-Mapper：建模用全局（默认）还是增量；-ReuseMatches：sfm 沿用已有的特征和配对，只重新筛对和建模
 param(
-    [Parameter(Mandatory)][ValidateSet('frames', 'sfm', 'refine', 'align', 'candidates')][string]$Step,
+    [Parameter(Mandatory)][ValidateSet('frames', 'sfm', 'refine', 'align', 'candidates', '3dgs')][string]$Step,
     [int]$Workers = 6,
     [ValidateSet('global', 'incremental')][string]$Mapper = 'global',
     [switch]$ReuseMatches,
@@ -31,8 +32,13 @@ $RefinedText = Join-Path $ColmapDir 'text_refined'
 $DatasetDir = Join-Path $B311Root 'dataset'
 $AlignmentDir = Join-Path $DatasetDir 'alignment'
 $RefRoot = Join-Path $SceneDataRoot 'data\refs'
+$OutputRoot = Join-Path $SceneDataRoot 'output'
+$ModelDir = Join-Path $OutputRoot '3dgs\b311'
+$RegsDir = Join-Path $SceneWorkDir 'ReGS'
 
+# 输出被管道接走时 Python 会攒着不打、tqdm 会刷得太勤；这两项只影响输出
 $env:PYTHONUNBUFFERED = '1'
+$env:TQDM_MININTERVAL = '30'
 
 function Get-DirSnapshot {
     # 目录里文件的名字、大小、修改时间；一步的前后各取一次，必须一样
@@ -382,12 +388,46 @@ function Invoke-Candidates {
     }
 }
 
+function Invoke-Train3dgs {
+    $inputs = @((Join-Path $DatasetDir 'images_2'), (Join-Path $DatasetDir 'sparse\0'))
+    Assert-Exists -Paths $inputs -Hint '；先跑 -Step align'
+    $before = @($inputs | ForEach-Object { Get-DirSnapshot -Path $_ }) -join "`n"
+    $iterations = [int]$B311.train.iterations
+    $model = New-StepOutput -Path $ModelDir -Root $OutputRoot -Force:$Force
+    $log = Join-Path $SceneLogsDir 'run_b311-3dgs.log'
+    $samples = Join-Path $SceneLogsDir 'run_b311-3dgs-usage.csv'
+    # 不加 --eval：全部帧参与训练，日志里的 PSNR 是 5 个训练视角的；图片放内存（--data_device cpu），不占显存
+    $arguments = @('train.py', '-s', $DatasetDir, '-m', $model, '-i', 'images_2', '-r', '1', '--data_device', 'cpu',
+        '--iterations', "$iterations", '--checkpoint_iterations', "$iterations")
+
+    Invoke-SceneStep -Script $ScriptName -Step '3dgs-train' -Action {
+        $usage = Invoke-WithResourceSampling -SampleFile $samples -Action {
+            Invoke-Python -WorkDir $GsDir -ArgumentList $arguments -LogPath $log
+        }
+        "$iterations 次迭代，$usage"
+    }
+    Invoke-SceneStep -Script $ScriptName -Step '3dgs-check' -Action {
+        $checkpoint = Join-Path $model "chkpnt$iterations.pth"
+        Assert-Exists -Paths @($checkpoint, (Join-Path $model "point_cloud\iteration_$iterations\point_cloud.ply"))
+        $check = Join-Path $PSScriptRoot 'check_flower.py'
+        Invoke-Native -FilePath $ScenePython -ArgumentList @($check, 'train-log', '--log', $log, '--split', 'train',
+            '--iterations', "$iterations", '--min-psnr', "$($B311.train.min_train_psnr)")
+        Invoke-Native -FilePath $ScenePython -ArgumentList @($check, 'checkpoint', '--regs-dir', $RegsDir, '--path', $checkpoint)
+        $after = @($inputs | ForEach-Object { Get-DirSnapshot -Path $_ }) -join "`n"
+        if ($after -ne $before) {
+            throw '数据集在训练前后不一样'
+        }
+        $model
+    }
+}
+
 switch ($Step) {
     'frames' { Invoke-ExtractFrames }
     'sfm' { Invoke-Sfm }
     'refine' { Invoke-Refine }
     'align' { Invoke-Align }
     'candidates' { Invoke-Candidates }
+    '3dgs' { Invoke-Train3dgs }
 }
 
 'RUN_B311_{0}_DONE' -f $Step.ToUpper()

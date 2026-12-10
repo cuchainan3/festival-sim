@@ -1,9 +1,10 @@
 """检查 flower 流程每一步的产物，由 run_flower.ps1 在每步之后调用
 
 用法：
-    python check_flower.py train-log --log <训练日志> [--iterations N [--min-psnr 24]]
+    python check_flower.py train-log --log <训练日志> [--iterations N [--min-psnr 24]] [--split train]
         找结束标记 Training complete. 和各次测试的 PSNR；给了 --iterations 时要有第 N 次的测试结果，
-        给了 --min-psnr 时检查它；ReGS 的训练日志没有测试结果，只给 --log
+        给了 --min-psnr 时检查它；ReGS 的训练日志没有测试结果，只给 --log；
+        不加 --eval 训练时只有训练视角的结果，用 --split train 查它（默认查 test）
     python check_flower.py checkpoint --regs-dir <ReGS 工作副本> --path <chkpntN.pth>
         按 ReGS 的读法（torch.load 加 restore_for_sty）读入 3DGS 的检查点
     python check_flower.py ref-view --regs-dir <ReGS 工作副本> --ref-dir <参考视角目录>
@@ -39,11 +40,11 @@ def check_train_log(args):
         if args.min_psnr is not None:
             raise RuntimeError('给了 --min-psnr 就要给 --iterations')
         return
-    final = results.get((args.iterations, 'test'))
+    final = results.get((args.iterations, args.split))
     if final is None:
-        raise RuntimeError(f'日志里没有第 {args.iterations} 次的测试结果')
+        raise RuntimeError(f'日志里没有第 {args.iterations} 次 {args.split} 的测试结果')
     if args.min_psnr is not None and final[1] < args.min_psnr:
-        raise RuntimeError(f'第 {args.iterations} 次的测试 PSNR {final[1]:.2f} dB 低于 {args.min_psnr} dB')
+        raise RuntimeError(f'第 {args.iterations} 次 {args.split} 的 PSNR {final[1]:.2f} dB 低于 {args.min_psnr} dB')
 
 
 def check_checkpoint(args):
@@ -150,6 +151,7 @@ def main():
     train_log.add_argument('--log', required=True)
     train_log.add_argument('--iterations', type=int)
     train_log.add_argument('--min-psnr', type=float)
+    train_log.add_argument('--split', default='test', choices=['test', 'train'], help='按哪一组视角的结果判断')
     checkpoint = commands.add_parser('checkpoint', help='ReGS 能否读入 3DGS 的检查点')
     checkpoint.add_argument('--regs-dir', required=True)
     checkpoint.add_argument('--path', required=True)

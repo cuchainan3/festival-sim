@@ -59,6 +59,10 @@
     "min_separation_m": 0.5,
     "min_separation_deg": 15
   },
+  "train": {
+    "iterations": 30000,
+    "min_train_psnr": 23
+  },
   "probe": {
     "segment": "0621",
     "frames": 30

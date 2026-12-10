@@ -248,21 +248,32 @@ function Get-GpuMemoryUsed {
     return [int](Get-NativeOutput -FilePath 'nvidia-smi.exe' -ArgumentList @('--query-gpu=memory.used', '--format=csv,noheader,nounits') | Select-Object -First 1)
 }
 
-function Invoke-WithGpuSampling {
-    # 运行期间在后台作业里每秒查一次整卡显存，追加到文件，结束后取最大值；整卡的数包括桌面和别的程序
+function Get-SystemMemoryUsed {
+    # 整机已用的物理内存（MB）：总量减去可用的，包括别的程序
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem
+    return [int](($os.TotalVisibleMemorySize - $os.FreePhysicalMemory) / 1024)
+}
+
+function Invoke-WithResourceSampling {
+    # 运行期间在后台作业里每秒查一次整卡显存和整机已用内存，按"显存,内存"（MB）追加到文件，结束后取最大值
+    # 两项都是整机的数，包括桌面和别的程序，所以同时记开始前的值
     # 不用 nvidia-smi 自己的 -lms -f 循环：它把输出攒在缓冲里，被结束时一行也没写进文件
     param(
         [Parameter(Mandatory)][string]$SampleFile,
         [Parameter(Mandatory)][scriptblock]$Action
     )
-    $before = Get-GpuMemoryUsed
+    $gpuBefore = Get-GpuMemoryUsed
+    $ramBefore = Get-SystemMemoryUsed
     Set-Content -LiteralPath $SampleFile -Value @() -Encoding Ascii
     $smi = (Get-Command nvidia-smi.exe).Source
     $sampler = Start-Job -ArgumentList $smi, $SampleFile -ScriptBlock {
         param($Smi, $File)
+        # 作业在另一个进程里，调不到 Get-SystemMemoryUsed，内存照它的算法再写一遍
         while ($true) {
-            $value = & $Smi --query-gpu=memory.used --format=csv,noheader,nounits | Select-Object -First 1
-            Add-Content -LiteralPath $File -Value $value -Encoding Ascii
+            $gpu = & $Smi --query-gpu=memory.used --format=csv,noheader,nounits | Select-Object -First 1
+            $os = Get-CimInstance -ClassName Win32_OperatingSystem
+            $ram = [int](($os.TotalVisibleMemorySize - $os.FreePhysicalMemory) / 1024)
+            Add-Content -LiteralPath $File -Value ('{0},{1}' -f "$gpu".Trim(), $ram) -Encoding Ascii
             Start-Sleep -Seconds 1
         }
     }
@@ -273,9 +284,11 @@ function Invoke-WithGpuSampling {
         Stop-Job -Job $sampler
         Remove-Job -Job $sampler -Force
     }
-    $samples = @(Get-Content -LiteralPath $SampleFile | Where-Object { $_ -match '^\s*\d+\s*$' } | ForEach-Object { [int]$_ })
-    $peak = $samples | Measure-Object -Maximum
-    return ('整卡显存峰值 {0} MB，训练前 {1} MB，{2} 个采样' -f $peak.Maximum, $before, $samples.Count)
+    $rows = @(Get-Content -LiteralPath $SampleFile | Where-Object { $_ -match '^\s*\d+,\d+\s*$' } | ForEach-Object { , ([int[]]($_.Trim() -split ',')) })
+    $gpuPeak = ($rows | ForEach-Object { $_[0] } | Measure-Object -Maximum).Maximum
+    $ramPeak = ($rows | ForEach-Object { $_[1] } | Measure-Object -Maximum).Maximum
+    return ('整卡显存峰值 {0} MB（开始前 {1} MB），整机内存峰值 {2:F1} GB（开始前 {3:F1} GB），{4} 个采样' -f
+        $gpuPeak, $gpuBefore, ($ramPeak / 1024), ($ramBefore / 1024), $rows.Count)
 }
 
 function Invoke-Python {

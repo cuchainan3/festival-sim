@@ -72,10 +72,10 @@ function Invoke-Train3dgs {
     }
 
     Invoke-SceneStep -Script $ScriptName -Step "train-3dgs-$RunName" -Action {
-        $gpu = Invoke-WithGpuSampling -SampleFile $samples -Action {
+        $usage = Invoke-WithResourceSampling -SampleFile $samples -Action {
             Invoke-Python -WorkDir $GsDir -ArgumentList $arguments -LogPath $log
         }
-        "$Iterations 次迭代，$gpu"
+        "$Iterations 次迭代，$usage"
     }
 
     Invoke-SceneStep -Script $ScriptName -Step "check-3dgs-$RunName" -Action {
@@ -127,10 +127,10 @@ function Invoke-Stylize {
         '--ref_img', $RefImage, '--scene_id', '-1', '--densify_grad_threshold', '5e-5')
 
     Invoke-SceneStep -Script $ScriptName -Step "train-regs-$RunName" -Action {
-        $gpu = Invoke-WithGpuSampling -SampleFile $samples -Action {
+        $usage = Invoke-WithResourceSampling -SampleFile $samples -Action {
             Invoke-Python -WorkDir $RegsDir -ArgumentList $arguments -LogPath $log
         }
-        "$Iterations 次迭代，$gpu"
+        "$Iterations 次迭代，$usage"
     }
 
     Invoke-SceneStep -Script $ScriptName -Step "check-regs-$RunName" -Action {
@@ -148,10 +148,10 @@ function Invoke-Render {
     $samples = Join-Path $SceneLogsDir "run_flower-render-$RunName-gpu.csv"
 
     Invoke-SceneStep -Script $ScriptName -Step "render-$RunName" -Action {
-        $gpu = Invoke-WithGpuSampling -SampleFile $samples -Action {
+        $usage = Invoke-WithResourceSampling -SampleFile $samples -Action {
             Invoke-Python -WorkDir $RegsDir -ArgumentList @('render.py', '-m', $model, '--iteration', "$Iterations") -LogPath $log
         }
-        "第 $Iterations 次迭代的结果，$gpu"
+        "第 $Iterations 次迭代的结果，$usage"
     }
 
     Invoke-SceneStep -Script $ScriptName -Step "check-render-$RunName" -Action {
