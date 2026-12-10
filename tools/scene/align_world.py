@@ -206,8 +206,10 @@ def write_top_view(path, world_points, world_cameras, segments, anchors):
     size, margin = 1400, 60
     xz = world_points[:, [0, 2]]
     camera_xz = world_cameras[:, [0, 2]]
-    low = np.minimum(np.percentile(xz, 1, axis=0), camera_xz.min(axis=0)) - 0.5
-    high = np.maximum(np.percentile(xz, 99, axis=0), camera_xz.max(axis=0)) + 0.5
+    # 范围按分位数取：个别摆错到很远的相机不把图撑大，画不下的个数写在图上
+    low = np.minimum(np.percentile(xz, 1, axis=0), np.percentile(camera_xz, 0.5, axis=0)) - 0.5
+    high = np.maximum(np.percentile(xz, 99, axis=0), np.percentile(camera_xz, 99.5, axis=0)) + 0.5
+    outside = int(np.any((camera_xz < low) | (camera_xz > high), axis=1).sum())
     span = float((high - low).max())
     pixels = (size - 2 * margin) / span
 
@@ -242,6 +244,8 @@ def write_top_view(path, world_points, world_cameras, segments, anchors):
         cv2.putText(image, label, (int(tip[0]) + 6, int(tip[1]) - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.8, colour, 2)
     cv2.putText(image, 'grid 1 m; black = anchors; red circle = origin (floor marker)', (20, 30),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 2)
+    if outside:
+        cv2.putText(image, f'{outside} cameras outside this view', (20, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
     cv2.imwrite(path, image)
 
 
