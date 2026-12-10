@@ -29,12 +29,12 @@
 | `image_metrics.py` | 几个图像度量：清晰度（拉普拉斯方差）、边缘图、相关系数；抽帧和参考视角核对共用 |
 | `setup_colmap.ps1` | 下载 COLMAP 和词汇树、核对哈希、解压到数据目录的 `tools\`；`-Probe` 用几帧走一遍 COLMAP 全流程 |
 | `b311.json` | B311 的参数：抽帧（原片子目录、段数、锚帧时长、窗口、JPEG 质量、内存预算）、COLMAP 和筛配对、轨迹、各步检查的门槛、对齐、候选、训练、环视图、参考视角 |
-| `run_b311.ps1` | 跑 B311 流程的一步（`frames`、`sfm`、`refine`、`align`、`3dgs-all`、`prune`、`3dgs`、`review`、`candidates`、`ref`），每步按退出码、产物和结束标记判断成败 |
+| `run_b311.ps1` | 跑 B311 流程的一步（`frames`、`sfm`、`refine`、`align`、`candidates`、`3dgs-all`、`prune`、`3dgs`、`review`、`ref`），每步按退出码、产物和结束标记判断成败 |
 | `extract_frames.py` | 由 `run_b311.ps1` 调用：从原片挑帧；`measure-load` 按 3DGS 的载入方式量每帧内存；`half` 给训练缩一半的图 |
 | `filter_pairs.py` | 由 `run_b311.ps1 -Step sfm` 调用：建模前筛掉配错的对（画面转了半圈才配上的、和骨架模型对不上的）；`self-test` 自测 |
 | `trajectory.py` | 由 `run_b311.ps1 -Step refine` 调用：按每段的相机轨迹找摆错位置的帧，列成删除名单；`self-test` 自测 |
 | `align_world.py` | 由 `run_b311.ps1 -Step align` 调用：算把 COLMAP 模型摆进教室世界坐标的相似变换，写变换文件、`alignment.json` 和俯视图；`self-test` 子命令用造出来的教室自测 |
-| `ref_candidates.py` | 由 `run_b311.ps1 -Step candidates` 调用：从 VR 站位三圈参加了正式训练的帧里，每圈每个方向挑一张最清楚的参考视角候选，出缩略图、总览和打分表 |
+| `ref_candidates.py` | 由 `run_b311.ps1 -Step candidates` 调用：参考视角候选的打分、筛选和缩略图 |
 | `render_views.py` | 由 `run_b311.ps1` 的 `prune`、`3dgs`、`review`、`ref` 调用，在原版 3DGS 工作副本里渲染训练结果：按每张帧自己的相机逐帧打分（`score`）；记号处的环视图（`ring`）；导出参考视角的原图、渲染图、相机参数和边缘叠图（`ref`） |
 | `colmap_model.py` | 读 COLMAP 的文本模型（相机、图像、三维点），四元数转旋转、相机中心 |
 | `check_b311.py` | 检查 B311 每一步的产物：抽帧（`frames`）、COLMAP 试跑（`probe`）、建模（`sfm`）、弱帧名单（`weak`）、平差（`refine`）、对齐（`align`）、数据集（`dataset`，在原版 3DGS 工作副本里读）、环视图（`review`）、参考视角（`ref`） |
@@ -101,19 +101,17 @@
 
 6. 对齐：`run_b311.ps1 -Step align`，输出在 `data\b311\dataset\`（`images\`、`images_2\`、`sparse\0\`），约 1.5 分钟。对齐的数和俯视图在 `dataset\alignment\`（`alignment.json`、`top_view.png`）。
 
-7. 3DGS 训练分三步。教室里成排的桌椅一样，建模后仍有一些帧被摆到了"另一组一样的桌椅"那里，训练时会造成重影；先用全部帧训练一次，靠它把这些帧挑出来，去掉再训练。
+7. 参考视角候选：`run_b311.ps1 -Step candidates`，输出在 `data\refs\b311\candidates\`（`candidates.jpg` 拼图、`candidates.csv` 打分表）。
+
+8. 3DGS 训练分三步。教室里成排的桌椅一样，建模后仍有一些帧被摆到了"另一组一样的桌椅"那里，训练时会造成重影；先用全部帧训练一次，靠它把这些帧挑出来，去掉再训练。
    - `run_b311.ps1 -Step 3dgs-all`：用全部帧（`images_2`）训练 30000 次，输出在 `output\3dgs\b311_all\`，约 35 分钟，会占满显卡（显存峰值约 29 GB）、约用 35 GB 内存（图片放在内存里）。
    - `run_b311.ps1 -Step prune`：用上一步的结果按每张帧自己的相机渲染、和原图比，PSNR 低于 18 dB 的算摆错（`data\b311\prune\` 下的 `view_scores.csv`、`misplaced_views.txt`），从模型里去掉，写到 `data\b311\dataset_pruned\sparse\0\`，约 5 分钟。去掉的超过两成判失败。
    - `run_b311.ps1 -Step 3dgs`：用去掉摆错帧的模型再训练，输出在 `output\3dgs\b311\`（正式结果），图片仍读 `dataset\images_2\`。训练完再逐帧打分（`output\3dgs\b311\view_scores\`），平均 PSNR 低于 23 dB 判失败；日志里 5 个随机训练视角的 PSNR 只记录。
    - 完整日志在 `logs\run_b311-3dgs-all.log`、`run_b311-3dgs.log`，`scene-steps.log` 里记显存和内存的峰值。
 
-8. 环视图：`run_b311.ps1 -Step review`，输出在 `review\b311\`，一两分钟。站在记号上方 1.6 米，每 45 度、俯仰 −20、0、20 度各一张，共 24 张；`ring_overview.jpg` 是总览（每行一个俯仰，从左到右朝向 0～315 度，0 度朝 +Z）。
+9. 环视图：`run_b311.ps1 -Step review`，输出在 `review\b311\`，一两分钟。站在记号上方 1.6 米，每 45 度、俯仰 −20、0、20 度各一张，共 24 张；`ring_overview.jpg` 是总览（每行一个俯仰，从左到右朝向 0～315 度，0 度朝 +Z）。
 
-9. 参考视角候选：`run_b311.ps1 -Step candidates`，要先跑完 `3dgs`，输出在 `data\refs\b311\candidates\`（`candidates.jpg` 拼图、`candidates.csv` 打分表），几十秒。
-   - 只看 VR 站位三圈（玩家实际看到的视角）里参加了正式训练、逐帧 PSNR 不低于 24 dB 的帧。
-   - 按水平朝向每 45 度一格（0 度朝标志物），每圈每格取最清楚、可读的一张，最多 24 张；`candidates.jpg` 每行一圈（平视、向下、向上），从左到右是正前、右前……左前。
-
-10. 参考视角导出：先在 `b311.json` 的 `reference.frame` 填挑中的帧（例如 `0635_00050.jpg`），再 `run_b311.ps1 -Step ref`，输出在 `data\refs\b311\view\`：`ref_photo.jpg`（去畸变的原图，给画参考图的同学照着画）、`ref_render.png`（同一相机的渲染图）、`ref_camera.json`（相机参数，含 Unity 坐标里的位置和朝向）、`ref_check.png`（原图的边缘红、渲染图的绿，重合处发黄）。渲染图和原图的边缘相关低于 0.5 判失败。
+10. 参考视角导出：先在 `b311.json` 的 `reference.frame` 填挑中的帧（例如 `0652_00229.jpg`），再 `run_b311.ps1 -Step ref`，输出在 `data\refs\b311\view\`：`ref_photo.jpg`（去畸变的原图，给画参考图的同学照着画）、`ref_render.png`（同一相机的渲染图）、`ref_camera.json`（相机参数，含 Unity 坐标里的位置和朝向）、`ref_check.png`（原图的边缘红、渲染图的绿，重合处发黄）。渲染图和原图的边缘相关低于 0.5 判失败。
 
 已有输出时这几步都要加 `-Force` 才重跑（候选和环视图每次都重建）。
 
