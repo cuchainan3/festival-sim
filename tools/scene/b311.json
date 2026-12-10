@@ -18,12 +18,14 @@
     "initial_focal": 2380,
     "sequential_overlap": 15,
     "vocab_tree_images": 40,
+    "max_pair_rotation_deg": 90,
     "undistort_jpeg_quality": 95
   },
   "sfm_checks": {
     "min_registered_ratio": 0.95,
     "max_mean_reprojection_error": 1.5,
-    "min_image_observations": 50
+    "min_image_observations": 50,
+    "max_flipped_frames": 0
   },
   "align": {
     "hold_offset_m": 0.3,

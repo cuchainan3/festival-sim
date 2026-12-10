@@ -8,8 +8,8 @@
     python check_b311.py probe --probe-dir <试跑目录> --scale 2 --output <结果 json>
         COLMAP 试跑的模型概况；变换后的相机中心是不是正好乘了比例；去畸变的目录结构和 JPEG 质量
     python check_b311.py sfm --config b311.json --frames-dir <帧目录> --colmap-dir <建模目录>
-        在建模目录的 text 子目录里挑注册最多的模型；注册比例、各段都在这个模型里（误差只记录，过滤和平差后再查）；
-        结果写 <建模目录>\\sfm_check.json，chosen 是挑中的模型子目录
+        在建模目录的 text 子目录里挑注册最多的模型；注册比例、各段都在这个模型里、倒着放的帧不超过上限
+        （误差只记录，过滤和平差后再查）；结果写 <建模目录>\\sfm_check.json，chosen 是挑中的模型子目录
     python check_b311.py weak --config b311.json --model <文本模型> --output <名单>
         列出三维点观测少于 min_image_observations 的帧（位置约束不住），写成 image_deleter 认的名单
     python check_b311.py refine --config b311.json --frames-dir <帧目录> --model <文本模型> --colmap-dir <建模目录>
@@ -181,6 +181,13 @@ def load_rows(frames_dir):
         return list(csv.DictReader(stream))
 
 
+def flipped_frames(images):
+    # 云台让画面不歪也不倒，所有相机的"下"方向应当大致相同；和多数帧的平均方向相反的帧是倒着放进模型的
+    downs = {image.name: colmap_model.qvec_to_rotmat(image.qvec)[1] for image in images.values()}
+    mean = np.mean(list(downs.values()), axis=0)
+    return sorted(name for name, down in downs.items() if down @ mean < 0)
+
+
 def check_sfm(args):
     with open(args.config, encoding='utf-8') as stream:
         config = json.load(stream)
@@ -209,21 +216,29 @@ def check_sfm(args):
     ratio = len(images) / len(rows)
     camera = next(iter(summary['cameras'].values()))
     fx, fy = camera['params'][0], camera['params'][1]
-    per_segment = {segment: {'registered': registered.get(segment, 0), 'frames': total[segment]} for segment in sorted(total)}
+    flipped = flipped_frames(images)
+    flipped_by_segment = defaultdict(int)
+    for name in flipped:
+        flipped_by_segment[segment_of[name]] += 1
+    per_segment = {segment: {'registered': registered.get(segment, 0), 'frames': total[segment],
+                             'flipped': flipped_by_segment.get(segment, 0)} for segment in sorted(total)}
     for segment, counts in per_segment.items():
-        print(f'{segment}：{counts["registered"]}/{counts["frames"]}')
+        print(f'{segment}：{counts["registered"]}/{counts["frames"]}，倒着的 {counts["flipped"]}')
     problems = []
     if ratio < limits['min_registered_ratio']:
         problems.append(f'注册比例 {ratio:.3f} 低于 {limits["min_registered_ratio"]}')
     missing = [segment for segment, counts in per_segment.items() if counts['registered'] == 0]
     if missing:
         problems.append('这些段不在挑中的模型里：' + '、'.join(missing))
-    text = (f'模型 {chosen}：注册 {len(images)}/{len(rows)}（{ratio:.1%}），锚帧 {anchors_in}/48，'
+    if len(flipped) > limits['max_flipped_frames']:
+        problems.append(f'倒着放进模型的帧 {len(flipped)} 张，上限 {limits["max_flipped_frames"]} 张')
+    text = (f'模型 {chosen}：注册 {len(images)}/{len(rows)}（{ratio:.1%}），锚帧 {anchors_in}/48，倒着的帧 {len(flipped)}，'
             f'三维点 {summary["points3d"]}，平均重投影误差 {summary["mean_reprojection_error"]} 像素，fx/fy {fx / fy:.4f}')
     print(text)
     result = {'chosen': chosen, 'models': {name: len(value[0]) for name, value in models.items()}, 'registered': len(images),
               'frames': len(rows), 'ratio': round(ratio, 4), 'anchors_registered': anchors_in, 'model': summary,
-              'fx_over_fy': round(fx / fy, 4), 'per_segment': per_segment, 'summary': text, 'problems': problems}
+              'fx_over_fy': round(fx / fy, 4), 'flipped': flipped, 'per_segment': per_segment, 'summary': text,
+              'problems': problems}
     with open(os.path.join(args.colmap_dir, 'sfm_check.json'), 'w', encoding='utf-8') as stream:
         json.dump(result, stream, ensure_ascii=False, indent=1)
     if problems:

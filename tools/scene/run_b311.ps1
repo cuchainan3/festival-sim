@@ -1,11 +1,11 @@
 ﻿# 跑 B311 重建流程的一步；每步按退出码、预期产物和结束标记判断成败
 # 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm|refine|align|candidates> [-Workers N] [-Mapper global|incremental] [-ReuseMatches] [-Force]
 # frames：从原片抽帧到 data\b311\frames，检查，按 3DGS 的载入方式量内存；前后核对原片没被改动
-# sfm：COLMAP 提特征、配对（同段相邻、画面相似、锚帧两两）、建模到 data\b311\colmap，检查注册情况；前后核对帧没被改动
+# sfm：COLMAP 提特征、配对（同段相邻、画面相似、锚帧两两），去掉画面转了半圈才配上的对，建模到 data\b311\colmap，检查注册情况和倒着放的帧；前后核对帧没被改动
 # refine：去掉误差大的三维点、整体平差，再去掉三维点观测太少（位置约束不住）的帧，到 data\b311\colmap\refined，检查误差
 # align：算到世界坐标的变换，套到模型上，去畸变到 data\b311\dataset，另存缩小一半的 images_2，检查对齐和 3DGS 读得进
 # candidates：参考视角候选的打分和缩略图，到 data\refs\b311\candidates
-# -Force：输出已存在时删掉重跑；-Mapper：建模用全局（默认）还是增量；-ReuseMatches：sfm 沿用已有的特征和配对，只重新建模
+# -Force：输出已存在时删掉重跑；-Mapper：建模用全局（默认）还是增量；-ReuseMatches：sfm 沿用已有的特征和配对，只重新筛对和建模
 param(
     [Parameter(Mandatory)][ValidateSet('frames', 'sfm', 'refine', 'align', 'candidates')][string]$Step,
     [int]$Workers = 6,
@@ -94,10 +94,10 @@ function Invoke-Sfm {
     Assert-Exists -Paths @((Join-Path $FramesDir 'frames.csv')) -Hint '；先跑 -Step frames'
     $before = Get-DirSnapshot -Path $FramesDir
     if ($ReuseMatches) {
-        # 配对要二十多分钟，换建模方式时沿用；只删掉旧的建模结果
+        # 配对要二十多分钟，换建模方式时沿用；只删掉旧的筛对和建模结果
         $dir = $ColmapDir
         Assert-Exists -Paths @((Join-Path $dir 'database.db')) -Hint '；没有已有的配对，去掉 -ReuseMatches'
-        foreach ($name in @('sparse', 'text')) {
+        foreach ($name in @('database_filtered.db', 'rotated_pairs.json', 'sparse', 'text')) {
             $old = Join-Path $dir $name
             if (Test-Path -LiteralPath $old) {
                 Remove-Item -LiteralPath (Assert-UnderRoot -Path $old -Root $dir) -Recurse -Force
@@ -108,6 +108,7 @@ function Invoke-Sfm {
         $dir = New-StepOutput -Path $ColmapDir -Root $B311Root -Force:$Force
     }
     $database = Join-Path $dir 'database.db'
+    $filteredDatabase = Join-Path $dir 'database_filtered.db'
     $sparse = Join-Path $dir 'sparse'
     $colmap = $B311.colmap
 
@@ -153,11 +154,19 @@ function Invoke-Sfm {
                 '--match_type', 'pairs', '--FeatureMatching.use_gpu', '1')
         }
     }
+    Invoke-SceneStep -Script $ScriptName -Step 'sfm-filter-rotated' -Action {
+        # 云台拍的画面不会转半圈；内点特征方向差半圈的对多半是对称、重复的图案配错了，留着会让一部分帧倒着进模型
+        # 在数据库的副本里删掉这些对，原数据库不动
+        Invoke-Native -FilePath $ScenePython -LogPath (Join-Path $SceneLogsDir 'run_b311-filter-pairs.log') -ArgumentList @(
+            (Join-Path $PSScriptRoot 'filter_pairs.py'), 'filter', '--config', $Config, '--database', $database,
+            '--output', $filteredDatabase, '--report', (Join-Path $dir 'rotated_pairs.json'))
+        (Get-Content -LiteralPath (Join-Path $dir 'rotated_pairs.json') -Raw -Encoding UTF8 | ConvertFrom-Json).summary
+    }
     Invoke-SceneStep -Script $ScriptName -Step "sfm-mapper-$Mapper" -Action {
         New-Item -ItemType Directory -Path $sparse | Out-Null
         $command = if ($Mapper -eq 'global') { 'global_mapper' } else { 'mapper' }
         Invoke-Colmap -Name "sfm-mapper-$Mapper" -ArgumentList @(
-            $command, '--database_path', $database, '--image_path', $FramesDir, '--output_path', $sparse)
+            $command, '--database_path', $filteredDatabase, '--image_path', $FramesDir, '--output_path', $sparse)
         (@(Get-ChildItem -LiteralPath $sparse -Directory) | ForEach-Object { $_.Name }) -join ','
     }
     Invoke-SceneStep -Script $ScriptName -Step 'sfm-check' -Action {
