@@ -242,9 +242,10 @@ function Invoke-Refine {
     $cleaned = Join-Path $ColmapDir 'cleaned'
     $filtered = Join-Path $ColmapDir 'filtered'
     $adjusted = Join-Path $ColmapDir 'adjusted'
+    $adjustedFiltered = Join-Path $ColmapDir 'adjusted_filtered'
     $adjustedText = Join-Path $ColmapDir 'text_adjusted'
     $weakList = Join-Path $ColmapDir 'weak_images.txt'
-    foreach ($path in @($trajectoryDir, $cleaned, $filtered, $adjusted, $adjustedText, $RefinedModel, $RefinedText)) {
+    foreach ($path in @($trajectoryDir, $cleaned, $filtered, $adjusted, $adjustedFiltered, $adjustedText, $RefinedModel, $RefinedText)) {
         New-StepOutput -Path $path -Root $ColmapDir -Force:$Force | Out-Null
     }
 
@@ -272,12 +273,15 @@ function Invoke-Refine {
     }
     Invoke-SceneStep -Script $ScriptName -Step 'refine-adjust' -Action {
         Invoke-Colmap -Name 'refine-adjust' -ArgumentList @('bundle_adjuster', '--input_path', $filtered, '--output_path', $adjusted)
+        # 平差会把个别只剩两三次观测的点推到很远、误差上万；按同样的门槛再过滤一次
+        Invoke-Colmap -Name 'refine-filter-again' -ArgumentList @(
+            'point_filtering', '--input_path', $adjusted, '--output_path', $adjustedFiltered)
         Invoke-Native -FilePath $SceneColmapExe -ArgumentList @(
-            'model_converter', '--input_path', $adjusted, '--output_path', $adjustedText, '--output_type', 'TXT')
+            'model_converter', '--input_path', $adjustedFiltered, '--output_path', $adjustedText, '--output_type', 'TXT')
     }
     Invoke-SceneStep -Script $ScriptName -Step 'refine-weak' -Action {
         # 去掉一批弱帧后，和它们共有的三维点跟着少了，别的帧可能又落到门槛以下，所以最多反复三轮
-        $source = $adjusted
+        $source = $adjustedFiltered
         $sourceText = $adjustedText
         $removed = New-Object Collections.Generic.List[string]
         for ($round = 1; $round -le 3; $round++) {
