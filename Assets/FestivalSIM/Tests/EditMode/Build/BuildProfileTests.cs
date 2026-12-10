@@ -46,6 +46,7 @@ namespace FestivalSIM.Tests.EditMode
         {
             Assert.That(BuildProfile.TemplateDemo.Stereo, Is.EqualTo(BuildProfile.StereoMode.SinglePassInstanced));
             Assert.That(BuildProfile.GestureRecorder.Stereo, Is.EqualTo(BuildProfile.StereoMode.SinglePassInstanced));
+            Assert.That(BuildProfile.B311Viewer.Stereo, Is.EqualTo(BuildProfile.StereoMode.SinglePassInstanced));
         }
 
         static string FindContent(IReadOnlyList<KeyValuePair<string, string>> files, string name)
