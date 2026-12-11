@@ -188,6 +188,8 @@ namespace FestivalSIM.Halloween
 
 - **3DGS 教室** `B311_splat.zip`（约 0.8 GB）：先关掉 Unity 再解压。解压后是 `Assets/FestivalSIM/GaussianSplats/B311/B311.ply` 和几个 `.meta`。打开 Unity 等它导入，第一次要等一会儿；打开 `Scenes/Dev/B311Viewer.unity` 能看到教室就对了。
 
+- **节日版的教室**，例如圣诞版 `B311Christmas_splat.zip`（约 180 MB）：放法同上，解压后是 `Assets/FestivalSIM/GaussianSplats/B311Christmas/`；打开 `Scenes/Dev/B311Viewer_Christmas.unity` 看。节日版和日常版在同一套坐标里，摆在原点、不转不缩放就对齐。参考图只画了站在记号上面对标志物时左手边那一侧，画里的具体装饰只在那一侧，其余方向只是换了色调。
+
 - **不要自己把 .ply 拖进 Unity 重新导入，也不要删 .meta**：场景按 .meta 里的编号（guid）找教室，重新导入编号会变，场景里的教室就丢了。出了新版本（例如风格化后的）会再发，整个文件夹替换。
 
 - **手势数据** `Recordings_2026-12-08.zip`：解压后是 `Recordings/2026-12-08/`，和 `Assets` 同一层，不要放进 `Assets`（Unity 会把近 100 MB 都导入一遍）。
