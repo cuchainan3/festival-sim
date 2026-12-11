@@ -14,6 +14,7 @@
 #   参考视角（data\refs\b311\regs_ref）没有或和现在的检查点、分辨率对不上时先重建；参考图先按边缘对准照片（仿射），再查尺寸、平移和轮廓
 # styled-review：风格化结果的环视图、环视相机下的深度、参考视角的渲染，到 review\b311_<节日小写>，查高斯数、参考视角和几何
 # -Festival：Christmas、Halloween、SpringFestival，试跑用 smoke；-Iterations：不是 b311.json 的值时算试跑，目录名后加 _it<N>
+# 对照实验用：-DensifyUntil 改加密截止（目录名加 _du<N>）；-TrainDataset 换训练用的数据集（data\b311 下带 sparse\0 的目录，图片仍读 images_2）；-RunTag 给目录名加后缀
 # -PaintingReviewed：参考图的轮廓和照片差得多、你看过叠图同意用时加
 # -Force：输出已存在时删掉重跑；-Mapper：建模用全局（默认）还是增量；-ReuseMatches：sfm 沿用已有的特征和配对，只重新筛对和建模
 param(
@@ -23,6 +24,9 @@ param(
     [switch]$ReuseMatches,
     [ValidateSet('Christmas', 'Halloween', 'SpringFestival', 'smoke')][string]$Festival,
     [int]$Iterations = 0,
+    [int]$DensifyUntil = 0,
+    [string]$TrainDataset = '',
+    [string]$RunTag = '',
     [switch]$PaintingReviewed,
     [switch]$Force
 )
@@ -551,13 +555,27 @@ function Get-StyleRun {
     }
     $formal = [int]$B311.stylize.iterations
     $count = if ($Iterations -gt 0) { $Iterations } else { $formal }
+    $densify = if ($DensifyUntil -gt 0) { $DensifyUntil } else { [int]$B311.stylize.densify_until_iter }
     $name = 'b311_' + $Festival.ToLower()
     if ($count -ne $formal) {
         $name += "_it$count"
     }
+    if ($densify -ne [int]$B311.stylize.densify_until_iter) {
+        $name += "_du$densify"
+    }
+    if ($RunTag) {
+        $name += '_' + $RunTag
+    }
+    $source = $PrunedDir
+    if ($TrainDataset) {
+        $source = Assert-UnderRoot -Path $TrainDataset -Root $B311Root
+        Assert-Exists -Paths @((Join-Path $source 'sparse\0')) -Hint '；先建好这个数据集'
+    }
     return [pscustomobject]@{
         Name = $name
         Iterations = $count
+        DensifyUntil = $densify
+        Source = $source
         PaintingDir = Join-Path $RefsB311 $Festival.ToLower()
         Model = Join-Path $StyledRoot $name
         Review = Join-Path $ReviewRoot $name
@@ -631,10 +649,10 @@ function Invoke-Stylize {
     $samples = Join-Path $SceneLogsDir "run_b311-stylize-$($run.Name)-usage.csv"
     # 照作者的 demo.sh；B311 不加 --eval（全部帧参与，和日常版一样），图片读 images_2 按 -r 缩小、放内存
     # -s 是删帧后的数据集，-i 给完整路径（同 Invoke-Train3dgs）；加密截止不随 -Iterations 缩短，短跑也经过几轮加密
-    $arguments = @('train_ref.py', '-s', $PrunedDir, '-m', $model, '-i', (Join-Path $DatasetDir 'images_2'),
+    $arguments = @('train_ref.py', '-s', $run.Source, '-m', $model, '-i', (Join-Path $DatasetDir 'images_2'),
         '-r', "$($options.resolution)", '--data_device', 'cpu', '--convert_SHs_python', '--sh_degree', '3',
         '--start_checkpoint', $DailyCheckpoint, '--iterations', "$($run.Iterations)",
-        '--densify_until_iter', "$($options.densify_until_iter)", '--densify_grad_threshold', "$($options.densify_grad_threshold)",
+        '--densify_until_iter', "$($run.DensifyUntil)", '--densify_grad_threshold', "$($options.densify_grad_threshold)",
         '--ref_img', (Join-Path $inputDir 'painting.png'), '--scene_id', '-1')
     Invoke-SceneStep -Script $ScriptName -Step "stylize-train-$($run.Name)" -Action {
         $usage = Invoke-WithResourceSampling -SampleFile $samples -Action {

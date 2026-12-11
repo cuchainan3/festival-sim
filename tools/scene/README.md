@@ -123,6 +123,7 @@
       - ReGS 从日常版检查点开始风格化，输出在 `output\regs\b311_<节日小写>\`；参考视角和缩好的参考图在它的 `ref_input\`（ReGS 从参考图所在的目录读参考视角）。
     - `run_b311.ps1 -Step styled-review -Festival <同上>`：输出在 `review\b311_<节日小写>\`：环视图和总览、`ring_depth.npz`、`ref_painting.png`（参考图）、`ref_before.png`、`ref_after.png`（参考视角上风格化前后）、`stylize_check.json`。查高斯数涨了多少、参考视角上是否比风格化前明显接近参考图、环视相机下的深度和日常版是否一致（日常版的深度第一次时渲染到 `review\b311\ring_depth.npz`）。
     - `-Iterations N` 不是 `b311.json` 的值时算试跑，目录名后加 `_it<N>`；`-Festival smoke` 是阶段 1 用试验参考图跑通用的。
+    - 对照实验：`-DensifyUntil N` 改加密截止（目录名加 `_du<N>`）；`-TrainDataset <目录>` 换训练用的数据集（`data\b311` 下带 `sparse\0` 的目录，图片仍读 `dataset\images_2`）；`-RunTag <后缀>` 给目录名加后缀。复核时给同样的 `-Iterations`、`-DensifyUntil`、`-RunTag`。
 
 已有输出时这几步都要加 `-Force` 才重跑（候选和环视图每次都重建）。
 
