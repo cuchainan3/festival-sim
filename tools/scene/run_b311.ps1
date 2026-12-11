@@ -637,8 +637,17 @@ function Invoke-Stylize {
         '--densify_until_iter', "$($options.densify_until_iter)", '--densify_grad_threshold', "$($options.densify_grad_threshold)",
         '--ref_img', (Join-Path $inputDir 'painting.png'), '--scene_id', '-1')
     Invoke-SceneStep -Script $ScriptName -Step "stylize-train-$($run.Name)" -Action {
-        $usage = Invoke-WithResourceSampling -SampleFile $samples -Action {
-            Invoke-Python -WorkDir $RegsDir -ArgumentList $arguments -LogPath $log
+        # 驱动开着"CUDA 系统内存回退"时显存申请不会失败，PyTorch 缓存的显存会一直涨、溢到系统内存里变得极慢；
+        # 让它缓存超过一定比例时主动归还（Windows 上不支持 expandable_segments），只设给这一步
+        $savedAllocConf = $env:PYTORCH_CUDA_ALLOC_CONF
+        $env:PYTORCH_CUDA_ALLOC_CONF = [string]$options.cuda_alloc_conf
+        try {
+            $usage = Invoke-WithResourceSampling -SampleFile $samples -Action {
+                Invoke-Python -WorkDir $RegsDir -ArgumentList $arguments -LogPath $log
+            }
+        }
+        finally {
+            $env:PYTORCH_CUDA_ALLOC_CONF = $savedAllocConf
         }
         "$($run.Iterations) 次迭代，$usage"
     }

@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: mcaswen <mcaswen@gmail.com>
+Date: Fri, 11 Dec 2026 12:10:49 +0000
+Subject: [PATCH] Release memory the stylization no longer needs
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+B311 上第一次试跑，PyTorch 缓存下来的显存超过了显卡的容量，驱动开始借用
+系统内存，跑得很慢。三处不改数值的改动：读完检查点后放掉模型没取走的部分
+（高阶球谐系数等）；预计算时关掉梯度，不再给每个视角建一份用不上的反向图；
+预计算完把缓存的大块显存还回去。
+---
+ train_ref.py | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/train_ref.py b/train_ref.py
+index 4d0e185..2dc0526 100755
+--- a/train_ref.py
++++ b/train_ref.py
+@@ -84,6 +84,8 @@ def training(dataset,
+     else:
+         (model_params, _) = torch.load(checkpoint, weights_only=False) 
+         gaussians.restore_for_sty(model_params, opt)
++    # 补丁：检查点里模型已经取走的以外的部分（高阶球谐系数等）用不上了，不再留着占显存
++    del model_params
+     
+ 
+     bg_color = [0, 0, 0]
+@@ -136,6 +138,8 @@ def training(dataset,
+     # 渲染和 VGG 的输入与原来一样，只是算的时机和存放的地方不同
+     precompute_start = time.time()
+     style_loss = CachedNNFMLoss("cuda", size=None, mask=ref_mask_th)
++    # 补丁：预计算只要结果、不要梯度，不建反向图（VGG 的参数要梯度，原来每个视角都建一份用不上的图）；数值不变
++    torch.set_grad_enabled(False)
+     tmpl_content = content_render(viewpoint_stack[scene_id], gaussians, pipe, background)["render"].detach()
+     if not skip_style_loss:
+         style_loss.prepare_cache(ref_img, tmpl_content, blocks=[2,3,4])
+@@ -158,6 +162,9 @@ def training(dataset,
+             patch_list.append(patch.cpu())
+             patch_weight.append(weight.cpu())
+             del content
++    torch.set_grad_enabled(True)
++    # 预计算时缓存下来的大块显存还回去，训练从干净的状态开始
++    torch.cuda.empty_cache()
+     print("[cache] {} views pre-computed in {:.1f} s".format(len(viewpoint_stack), time.time() - precompute_start))
+ 
+     # training loop setup
