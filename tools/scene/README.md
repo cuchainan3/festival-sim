@@ -24,9 +24,10 @@
 | `smoke_test.py` | 冒烟测试：环境、两个扩展的前向和反向、两份工作副本里的脚本能导入 |
 | `fetch_data.py` | 下载并整理 LLFF flower 和 Ref-NPR 的参考图，检查两边都读得出，写数据清单；`--verify` 按清单重算哈希 |
 | `run_flower.ps1` | 跑 flower 流程的一步（`3dgs`、`ref`、`regs`、`render`），每步按退出码、产物和日志里的结束标记判断成败 |
+| `align_painting.py` | 由 `run_b311.ps1 -Step stylize` 调用：把组员的参考图按边缘对准照片（仿射，由粗到细的 ECC），写对齐后的图、变换和前后的分块平移 |
 | `make_ref_view.py` | 生成 ReGS 要的参考视角：`spiral`（不带子命令时就是它）由 `run_flower.ps1 -Step ref` 调用，重建 flower 螺旋路径上的那一帧并留下对齐检查图；`frame` 由 `run_b311.ps1 -Step stylize` 调用，按数据集里参考视角那张帧自己的相机、在训练尺寸上建 |
 | `check_flower.py` | 由 `run_flower.ps1` 调用，检查每一步的产物：训练日志的结束标记和 PSNR、ReGS 能否读入检查点、参考视角对不对得上、渲染图齐不齐；前两项 B311 也用（`train-log --split train` 看训练视角） |
-| `image_metrics.py` | 几个图像度量：清晰度（拉普拉斯方差）、边缘图、相关系数；抽帧和参考视角核对共用 |
+| `image_metrics.py` | 几个图像度量：清晰度（拉普拉斯方差）、边缘图、相关系数、两张边缘图之间的整体和分块平移；抽帧、参考视角核对、参考图对齐共用 |
 | `setup_colmap.ps1` | 下载 COLMAP 和词汇树、核对哈希、解压到数据目录的 `tools\`；`-Probe` 用几帧走一遍 COLMAP 全流程 |
 | `b311.json` | B311 的参数：抽帧（原片子目录、段数、锚帧时长、窗口、JPEG 质量、内存预算）、COLMAP 和筛配对、轨迹、各步检查的门槛、对齐、候选、训练、环视图、参考视角、风格化（`stylize`：分辨率、迭代次数、加密、检查的门槛） |
 | `run_b311.ps1` | 跑 B311 流程的一步（`frames`、`sfm`、`refine`、`align`、`candidates`、`3dgs-all`、`prune`、`3dgs`、`review`、`ref`，节日风格化 `stylize`、`styled-review`），每步按退出码、产物和结束标记判断成败 |
@@ -117,7 +118,8 @@
     - 把组员的参考图放进 `data\refs\b311\<节日小写>\`（`christmas`、`halloween`、`springfestival`），目录里只放这一张 png 或 jpg，原图不会被改。
     - `run_b311.ps1 -Step stylize -Festival <Christmas|Halloween|SpringFestival>`：
       - 第一次先在 `data\refs\b311\regs_ref\` 建 ReGS 用的参考视角（`make_ref_view.py frame`）；日常版重训过或 `b311.json` 的分辨率改了，会自动重建。
-      - 查参考图：尺寸要是照片（3826×2137）的整数分之一；缩到训练尺寸后不能整体挪动；轮廓和照片差得多时停下，叠图在 `output\regs\b311_<节日小写>\ref_input\painting_edges.png`（红是参考图的边缘、绿是照片的），看过没问题加 `-PaintingReviewed -Force` 重跑。
+      - 先对齐：`align_painting.py` 按边缘估一个仿射变换，把参考图对准照片（AI 画图或手工校正后常有整体拉伸），结果和变换在 `ref_input\painting_aligned.png`、`painting_align.json`；要挪的位移超过上限（`b311.json`）时停下。
+      - 再查对齐后的图：尺寸要是照片（3826×2137）的整数分之一；缩到训练尺寸后整体和分块都不能挪动；轮廓和照片差得多时停下，叠图在 `output\regs\b311_<节日小写>\ref_input\painting_edges.png`（红是参考图的边缘、绿是照片的），看过没问题加 `-PaintingReviewed -Force` 重跑。
       - ReGS 从日常版检查点开始风格化，输出在 `output\regs\b311_<节日小写>\`；参考视角和缩好的参考图在它的 `ref_input\`（ReGS 从参考图所在的目录读参考视角）。
     - `run_b311.ps1 -Step styled-review -Festival <同上>`：输出在 `review\b311_<节日小写>\`：环视图和总览、`ring_depth.npz`、`ref_painting.png`（参考图）、`ref_before.png`、`ref_after.png`（参考视角上风格化前后）、`stylize_check.json`。查高斯数涨了多少、参考视角上是否比风格化前明显接近参考图、环视相机下的深度和日常版是否一致（日常版的深度第一次时渲染到 `review\b311\ring_depth.npz`）。
     - `-Iterations N` 不是 `b311.json` 的值时算试跑，目录名后加 `_it<N>`；`-Festival smoke` 是阶段 1 用试验参考图跑通用的。

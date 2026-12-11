@@ -88,7 +88,10 @@
     "min_ref_gain_db": 3,
     "max_depth_rel_median": 0.01,
     "max_depth_rel_p90": 0.05,
+    "max_align_displacement_px": 60,
     "max_shift_px": 2,
+    "max_tile_shift_px": 3,
+    "min_tile_response": 0.15,
     "min_painting_edge_corr": 0.3,
     "min_regs_ref_edge_corr": 0.8
   },

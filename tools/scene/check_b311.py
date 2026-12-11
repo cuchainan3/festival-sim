@@ -35,7 +35,8 @@
         （images_2 按 stylize.resolution 缩小）、检查点没换过；ref_view.png 和导出参考视角时的渲染图边缘相关达标
     python check_b311.py painting --config b311.json --painting <参考图> --photo <ref_photo.jpg> --ref-dir <regs_ref>
             --out-dir <本次运行的 ref_input> [--reviewed]
-        组员的参考图：尺寸是照片的整数分之一；缩到训练尺寸后和照片之间没有整体平移；轮廓和照片的边缘相关低于提示线时
+        组员的参考图（align_painting.py 对齐后的）：尺寸是照片的整数分之一；缩到训练尺寸后和照片之间没有整体平移，
+        分块平移里对得上号的块（响应不低于 min_tile_response）也没有；轮廓和照片的边缘相关低于提示线时
         写叠图并失败，除非加了 --reviewed（你看过叠图、同意）。通过时把缩好的图写成 <out-dir>\\painting.png
     python check_b311.py stylize --config b311.json --styled-ply <风格化的 .ply> --daily-ply <日常版的 .ply>
             --painting <ref_input\\painting.png> --daily-ref <日常版的参考视角渲染> --styled-ref <风格化后的参考视角渲染>
@@ -605,13 +606,17 @@ def check_painting(args):
     photo_small = cv2.resize(photo, (width, height), interpolation=cv2.INTER_AREA)
     painting_edges = image_metrics.edge_map(small)
     photo_edges = image_metrics.edge_map(photo_small)
-    # 相位相关求整体平移（同 make_ref_view.py）；画在照片上的图不该整体挪动
-    window = cv2.createHanningWindow((width, height), cv2.CV_32F)
-    (shift_x, shift_y), _ = cv2.phaseCorrelate(photo_edges.astype(np.float32), painting_edges.astype(np.float32), window)
+    # 相位相关求平移：整体一次，再分块各一次（整体拉伸时左右两边错开的方向不同，整体平移看不全）
+    shift_x, shift_y, _ = image_metrics.phase_shift(photo_edges, painting_edges)
+    tiles = image_metrics.tile_shifts(photo_edges, painting_edges)
+    counted = [(row, col, dx, dy) for row, col, dx, dy, response in tiles if response >= options['min_tile_response']]
+    worst = max(counted, key=lambda item: math.hypot(item[2], item[3])) if counted else None
     correlation = image_metrics.correlation(painting_edges, photo_edges)
     result = {'painting': os.path.abspath(args.painting), 'size': [painted_width, painted_height],
-              'shift_px': [round(shift_x, 2), round(shift_y, 2)], 'edge_correlation': round(correlation, 4),
-              'reviewed': bool(args.reviewed)}
+              'shift_px': [round(shift_x, 2), round(shift_y, 2)],
+              'tiles': [{'row': row, 'col': col, 'dx': round(dx, 2), 'dy': round(dy, 2), 'response': round(response, 3)}
+                        for row, col, dx, dy, response in tiles],
+              'edge_correlation': round(correlation, 4), 'reviewed': bool(args.reviewed)}
     os.makedirs(args.out_dir, exist_ok=True)
     with open(os.path.join(args.out_dir, 'painting_check.json'), 'w', encoding='utf-8') as stream:
         json.dump(result, stream, ensure_ascii=False, indent=2)
@@ -622,10 +627,14 @@ def check_painting(args):
     cv2.imwrite(os.path.join(args.out_dir, 'painting_overlay.png'), cv2.addWeighted(small, 0.5, photo_small, 0.5, 0))
     print(f'整体平移：横 {shift_x:.2f}、竖 {shift_y:.2f} 像素（上限 {options["max_shift_px"]}）；'
           f'轮廓和照片的边缘相关 {correlation:.3f}（提示线 {options["min_painting_edge_corr"]}）')
+    print('分块平移：' + '；'.join(f'({dx:+.1f},{dy:+.1f} 响应 {response:.2f})' for _, _, dx, dy, response in tiles))
 
     problems = []
     if math.hypot(shift_x, shift_y) > options['max_shift_px']:
         problems.append(f'参考图相对照片整体挪了 ({shift_x:.1f}, {shift_y:.1f}) 像素')
+    if worst and math.hypot(worst[2], worst[3]) > options['max_tile_shift_px']:
+        problems.append(f'第 {worst[0] + 1} 行第 {worst[1] + 1} 块挪了 ({worst[2]:.1f}, {worst[3]:.1f}) 像素'
+                        f'（上限 {options["max_tile_shift_px"]}，{len(counted)} 块参与）')
     if correlation < options['min_painting_edge_corr'] and not args.reviewed:
         problems.append(f'轮廓和照片的边缘相关 {correlation:.3f} 低于提示线 {options["min_painting_edge_corr"]}：'
                         f'可能形状或位置改得多，也可能只是装饰画得多；看 {args.out_dir} 里的 painting_edges.png'

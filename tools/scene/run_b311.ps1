@@ -11,7 +11,7 @@
 # review：在记号上方眼高处渲染一圈环视图和总览，到 review\b311
 # ref：按 b311.json 的 reference.frame 导出参考视角的原图、渲染图、相机参数、边缘叠图，到 data\refs\b311\view
 # stylize：ReGS 按组员的参考图（data\refs\b311\<节日小写>\ 里唯一的一张 png 或 jpg）风格化日常版，到 output\regs\b311_<节日小写>；
-#   参考视角（data\refs\b311\regs_ref）没有或和现在的检查点、分辨率对不上时先重建；参考图先查尺寸、整体平移和轮廓
+#   参考视角（data\refs\b311\regs_ref）没有或和现在的检查点、分辨率对不上时先重建；参考图先按边缘对准照片（仿射），再查尺寸、平移和轮廓
 # styled-review：风格化结果的环视图、环视相机下的深度、参考视角的渲染，到 review\b311_<节日小写>，查高斯数、参考视角和几何
 # -Festival：Christmas、Halloween、SpringFestival，试跑用 smoke；-Iterations：不是 b311.json 的值时算试跑，目录名后加 _it<N>
 # -PaintingReviewed：参考图的轮廓和照片差得多、你看过叠图同意用时加
@@ -606,9 +606,16 @@ function Invoke-Stylize {
     $model = New-StepOutput -Path $run.Model -Root $StyledRoot -Force:$Force
     # ReGS 从参考图所在的目录读 ref_view.pth、ref_view.png，所以这次运行的参考视角和缩好的参考图放在一起
     $inputDir = Join-Path $model 'ref_input'
+    $photo = Join-Path $RefViewDir 'ref_photo.jpg'
+    Invoke-SceneStep -Script $ScriptName -Step "stylize-align-$($run.Name)" -Action {
+        # AI 画图或手工校正后常有整体拉伸：按边缘估一个仿射变换把参考图对准照片，原图不动
+        Invoke-Native -FilePath $ScenePython -ArgumentList @((Join-Path $PSScriptRoot 'align_painting.py'), '--config', $Config,
+            '--painting', $painting, '--photo', $photo, '--out-dir', $inputDir)
+        (Get-Content -LiteralPath (Join-Path $inputDir 'painting_align.json') -Raw | ConvertFrom-Json).max_displacement_px
+    }
     Invoke-SceneStep -Script $ScriptName -Step "stylize-painting-$($run.Name)" -Action {
-        $arguments = @((Join-Path $PSScriptRoot 'check_b311.py'), 'painting', '--config', $Config, '--painting', $painting,
-            '--photo', (Join-Path $RefViewDir 'ref_photo.jpg'), '--ref-dir', $RegsRefDir, '--out-dir', $inputDir)
+        $arguments = @((Join-Path $PSScriptRoot 'check_b311.py'), 'painting', '--config', $Config,
+            '--painting', (Join-Path $inputDir 'painting_aligned.png'), '--photo', $photo, '--ref-dir', $RegsRefDir, '--out-dir', $inputDir)
         if ($PaintingReviewed) {
             $arguments += '--reviewed'
         }
