@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: mcaswen <mcaswen@gmail.com>
+Date: Fri, 11 Dec 2026 10:23:20 +0000
+Subject: [PATCH 4/4] Honor explicit resolution argument
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+camera_utils.py 把训练相机写死为原图的 1/4，命令行的 -r 不起作用。
+改成 -r 没给（默认 -1）时仍取 1/4，给了就照它：读预先缩小一半的图时
+用 -r 1 或 -r 2，不用先解码原尺寸的大图。不给 -r 的运行和原来一样。
+---
+ utils/camera_utils.py | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/utils/camera_utils.py b/utils/camera_utils.py
+index b0e1ab2..8f9e245 100755
+--- a/utils/camera_utils.py
++++ b/utils/camera_utils.py
+@@ -19,7 +19,9 @@ WARNED = False
+ def loadCam(args, id, cam_info, resolution_scale):
+     orig_w, orig_h = cam_info.image.size
+ 
+-    args.resolution = 4
++    # 补丁：命令行没给 -r（默认 -1）时照作者写死的 1/4，给了就照它
++    if args.resolution == -1:
++        args.resolution = 4
+     if args.resolution in [1, 2, 4, 8]:
+         resolution = round(orig_w/(resolution_scale * args.resolution)), round(orig_h/(resolution_scale * args.resolution))
+     else:  # should be a type that converts to float

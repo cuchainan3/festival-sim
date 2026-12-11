@@ -1,0 +1,248 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: mcaswen <mcaswen@gmail.com>
+Date: Fri, 11 Dec 2026 10:23:20 +0000
+Subject: [PATCH 3/4] Keep per-view caches in host memory
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+train_ref.py 开跑前给每个视角算的深度、可见掩码、内容图和 VGG 匹配
+原来整个运行都留在显存里；B311 这样上千个视角的场景放不下。
+改成逐个视角一遍做完：深度、掩码、匹配结果放内存，训练循环每次只把
+挑中视角的那份搬进显存；各视角的内容图在循环里用不到，算完匹配就丢，
+风格匹配的模板（viewpoint_stack[scene_id] 的内容图）常驻显存。
+nnfm.py 的 compute_cache 拆成 prepare_cache 和 compute_view_cache 两步，
+算法不变，原来的 compute_cache 保留。
+
+渲染和 VGG 的输入与原来一样，挑视角、损失和超参数一处不改。另外只打印
+几行记录：预计算用时、带缓存的风格损失阶段的用时、变换后有效像素数的
+分位数、显存峰值和最终的高斯数。
+---
+ train_ref.py  | 69 ++++++++++++++++++++++++++++++++++++---------------
+ utils/nnfm.py | 59 +++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 108 insertions(+), 20 deletions(-)
+
+diff --git a/train_ref.py b/train_ref.py
+index 7005da6..4d0e185 100755
+--- a/train_ref.py
++++ b/train_ref.py
+@@ -10,6 +10,7 @@
+ #
+ 
+ import os
++import time
+ import torch
+ from random import randint
+ from utils.loss_utils import l1_loss, ssim
+@@ -127,28 +128,37 @@ def training(dataset,
+ 
+ 
+     # pre-compute loss terms for each viewpoint:
+-    #   1. depth 
++    #   1. depth
+     #   2. nnfm matching score
+     #   3. color patch matching score
+-    #   4. content image without stylization
+-    # for each viewpoint
++    # 补丁：逐个视角一遍做完，深度、可见掩码、匹配结果放内存，训练循环每次只把挑中的那份搬进显存。
++    # 各视角的内容图只在算匹配时用，算完就丢；风格匹配的模板（viewpoint_stack[scene_id] 的内容图）只有一份，常驻显存。
++    # 渲染和 VGG 的输入与原来一样，只是算的时机和存放的地方不同
++    precompute_start = time.time()
++    style_loss = CachedNNFMLoss("cuda", size=None, mask=ref_mask_th)
++    tmpl_content = content_render(viewpoint_stack[scene_id], gaussians, pipe, background)["render"].detach()
++    if not skip_style_loss:
++        style_loss.prepare_cache(ref_img, tmpl_content, blocks=[2,3,4])
++        nnfm_list, patch_list, patch_weight = {}, [], []
+     depth_stack = []
+     cos_masks = []
+-    content_stack = []
+     for i in range(len(viewpoint_stack)):
+         viewpoint_cam = viewpoint_stack[i]
+         curr_depth = depth_render(viewpoint_cam, gaussians, pipe, background)["render"][0] # current view depth
+-        depth_stack.append(curr_depth.detach())
++        depth_stack.append(curr_depth.detach().cpu())
+         # compute the cosine mask for visibility checking
+         cos_mask = mask_by_cos(ref_points3d, ref_cam, viewpoint_cam, cos_threshold=0.01)
+-        cos_masks.append(cos_mask)
+-        # compute the content image without stylization
+-        content_stack.append(content_render(viewpoint_cam, gaussians, pipe, background)["render"].detach())
+-
+-    # pre-compute the nnfm and color patch matching scores
+-    style_loss = CachedNNFMLoss("cuda", size=None, mask=ref_mask_th)
+-    if not skip_style_loss:
+-        nnfm_list, patch_list, patch_weight = style_loss.compute_cache(ref_img, content_stack[scene_id], content_stack, blocks=[2,3,4])
++        cos_masks.append(cos_mask.cpu())
++        if not skip_style_loss:
++            # compute the content image without stylization, match it against the template, then drop it
++            content = content_render(viewpoint_cam, gaussians, pipe, background)["render"].detach()
++            matches, patch, weight = style_loss.compute_view_cache(content)
++            for block, score in matches.items():
++                nnfm_list.setdefault(block, []).append(score.cpu())
++            patch_list.append(patch.cpu())
++            patch_weight.append(weight.cpu())
++            del content
++    print("[cache] {} views pre-computed in {:.1f} s".format(len(viewpoint_stack), time.time() - precompute_start))
+ 
+     # training loop setup
+     iter_start = torch.cuda.Event(enable_timing = True)
+@@ -158,6 +168,10 @@ def training(dataset,
+     progress_bar = tqdm(range(first_iter, opt.iterations), desc="Training progress")
+     first_iter += 1
+ 
++    # 补丁：只记录，不影响训练
++    valid_counts = []
++    loop_start = time.time()
++    online_logged = False
+     # main training loop
+     for iteration in range(first_iter, opt.iterations + 1):
+         
+@@ -187,6 +201,9 @@ def training(dataset,
+         # Construct stylized pseudo views
+         # by warping the reference style view to the current view
+         # this can be pre-computed and cached to improve efficiency
++        # 补丁：挑中视角的缓存这时才搬进显存
++        curr_gt_depth = depth_stack[pop_id].cuda()
++        curr_cos_mask = cos_masks[pop_id].cuda()
+         ref_points_2d = world_to_image(ref_points3d, K, viewpoint_cam.world_view_transform)
+         depth_ref_to_curr = world_to_depth(ref_points3d, viewpoint_cam.world_view_transform)
+         warp_ref, ys, xs = colorize_image(ref_points_2d, 
+@@ -194,14 +211,15 @@ def training(dataset,
+                                               ref_cam.image_height, 
+                                               ref_cam.image_width, 
+                                               depth_ref_to_curr, 
+-                                              depth_stack[pop_id], 
++                                              curr_gt_depth, 
+                                               ref_mask,
+-                                              cos_masks[pop_id]
++                                              curr_cos_mask
+                                               )
+         
+         image_pkg= content_render(viewpoint_cam, gaussians, pipe, bg)
+         curr_image, viewspace_point_tensor, visibility_filter, radii = image_pkg["render"], image_pkg["viewspace_points"], image_pkg["visibility_filter"], image_pkg["radii"]
+         
++        valid_counts.append(len(ys))
+         # Loss with stylized pesudo views
+         if len(ys) == 0:
+             loss_ref = 0
+@@ -211,20 +229,23 @@ def training(dataset,
+         
+         # Depth loss
+         curr_depth = depth_render(viewpoint_cam, gaussians, pipe, bg)["render"][0]
+-        gt_depth = depth_stack[pop_id]
++        gt_depth = curr_gt_depth
+         loss_depth = l1_loss(curr_depth, gt_depth)        
+         
+         # Style loss with pre-computation
+         if not skip_style_loss:
++            if iteration>=opt.iterations*0.7 and not online_logged:
++                print("\n[timing] iterations 1-{} (cached style loss) took {:.1f} s".format(iteration - 1, time.time() - loop_start))
++                online_logged = True
+             if iteration<opt.iterations*0.7:
+                 curr_list = {}
+                 for block in nnfm_list.keys():
+-                    curr_list[block] = nnfm_list[block][pop_id]
++                    curr_list[block] = nnfm_list[block][pop_id].cuda()
+                 s_loss = style_loss(curr_image,
+-                                    scores ={"nnfm_loss": curr_list, "color_patch":patch_list[pop_id]}, 
++                                    scores ={"nnfm_loss": curr_list, "color_patch":patch_list[pop_id].cuda()}, 
+                                     blocks=[2,3,4],
+                                     tmpl_sty = ref_img,
+-                                    patch_weight = patch_weight[pop_id],
++                                    patch_weight = patch_weight[pop_id].cuda(),
+                                     ref_mask= ref_mask_th,
+                                     pop_id = pop_id
+                                     ) 
+@@ -239,7 +260,7 @@ def training(dataset,
+                                     blocks=[2,3],
+                                     loss_names = loss_names,
+                                     tmpl_sty = ref_img,
+-                                    tmpl_img = content_stack[scene_id],
++                                    tmpl_img = tmpl_content,
+                                     ref_mask= ref_mask_th,
+                                     pop_id = pop_id
+                                     )
+@@ -303,6 +324,14 @@ def training(dataset,
+                 print("\n[ITER {}] Saving Checkpoint".format(iteration))
+                 torch.save((gaussians.capture(), iteration), scene.model_path + "/chkpnt" + str(iteration) + ".pth")
+ 
++    counts = torch.tensor(valid_counts, dtype=torch.float32)
++    print("\n[timing] training loop took {:.1f} s".format(time.time() - loop_start))
++    print("[warp] valid pixels per iteration: min {:.0f}, p10 {:.0f}, median {:.0f}, max {:.0f} (of {})".format(
++        counts.min().item(), counts.quantile(0.1).item(), counts.median().item(), counts.max().item(),
++        ref_cam.image_height * ref_cam.image_width))
++    print("[memory] max allocated {:.0f} MB, max reserved {:.0f} MB, gaussians {}".format(
++        torch.cuda.max_memory_allocated() / 2**20, torch.cuda.max_memory_reserved() / 2**20, gaussians.get_xyz.shape[0]))
++
+ def prepare_output_and_logger(args):    
+     if not args.model_path:
+         if os.getenv('OAR_JOB_ID'):
+diff --git a/utils/nnfm.py b/utils/nnfm.py
+index fb5b1a5..6a1ef26 100755
+--- a/utils/nnfm.py
++++ b/utils/nnfm.py
+@@ -268,6 +268,65 @@ class CachedNNFMLoss(torch.nn.Module):
+                 
+         return cached_matches, cached_matches_patch, cached_matches_weight
+     
++    def prepare_cache(self, styles, tpl, loss_names=["nnfm_loss", "color_patch"], blocks=[2,3,4]):
++        # 补丁：compute_cache 拆成两步，先算参考图和模板图的特征，再由 compute_view_cache 逐个视角算匹配，
++        # 不用一次拿到全部视角的内容图；每一步的算法和 compute_cache 里的一样
++        styles = styles[None,...]
++        tpl = tpl[None,...]
++        if self.size is not None:
++            styles = F.interpolate(styles, size=self.size, mode='bilinear', align_corners=False)
++            tpl = F.interpolate(tpl, size=self.size, mode='bilinear', align_corners=False)
++
++        block_indexes = [[1, 3], [6, 8], [11, 13, 15], [18, 20, 22], [25, 27, 29]]
++        all_layers = []
++        for block in blocks:
++            all_layers += block_indexes[block]
++        ix_map = {}
++        for a, b in enumerate(all_layers):
++            ix_map[b] = a
++
++        with torch.no_grad():
++            s_feats_all = self.get_feats(styles, all_layers)
++            tpl_feats_all = self.get_feats(tpl, all_layers)
++
++        self.cache_setup = (loss_names, blocks, block_indexes, all_layers, ix_map)
++        self.tpl_feats_list = {}
++        for block in blocks:
++            layers = block_indexes[block]
++            self.s_feats_list[block] = torch.cat([s_feats_all[ix_map[ix]] for ix in layers], 1)
++            self.tpl_feats_list[block] = torch.cat([tpl_feats_all[ix_map[ix]] for ix in layers], 1)
++
++    def compute_view_cache(self, ct):
++        # 一个视角的匹配：返回 {block: nnfm 匹配下标}、color patch 的匹配下标和权重
++        loss_names, blocks, block_indexes, all_layers, ix_map = self.cache_setup
++        ct = ct[None,...]
++        if self.size is not None:
++            ct = F.interpolate(ct, size=self.size, mode='bilinear', align_corners=False)
++        ct_feats_all = self.get_feats(ct, all_layers)
++
++        matches = {}
++        patch = None
++        weight = None
++        for block in blocks:
++            layers = block_indexes[block]
++            ct_feats = torch.cat([ct_feats_all[ix_map[ix]] for ix in layers], 1)
++            if self.ref_mask is not None:
++                mask = torch.nn.functional.interpolate(self.ref_mask, size=ct_feats.shape[-2:], mode='nearest')
++                mask = mask.flatten(2)
++                mask[mask<0.95]=0
++            else:
++                mask = None
++            self.block_mask[block] = mask
++
++            if "nnfm_loss" in loss_names and block != 4:
++                _, score = nn_feat_replace(ct_feats, self.tpl_feats_list[block], self.s_feats_list[block], mask=mask)
++                matches[block] = score
++
++            if "color_patch" in loss_names and block == 4:
++                patch, weights = get_nn_feat_relation_thre(ct_feats, self.tpl_feats_list[block], mask=None)
++                weight = weights.detach()
++        return matches, patch, weight
++
+     def get_feats(self, x, layers=[]):
+         x = self.normalize(x)
+         final_ix = max(layers)
