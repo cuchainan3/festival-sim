@@ -24,7 +24,7 @@
 | `smoke_test.py` | 冒烟测试：环境、两个扩展的前向和反向、两份工作副本里的脚本能导入 |
 | `fetch_data.py` | 下载并整理 LLFF flower 和 Ref-NPR 的参考图，检查两边都读得出，写数据清单；`--verify` 按清单重算哈希 |
 | `run_flower.ps1` | 跑 flower 流程的一步（`3dgs`、`ref`、`regs`、`render`），每步按退出码、产物和日志里的结束标记判断成败 |
-| `align_painting.py` | 由 `run_b311.ps1 -Step stylize` 调用：把组员的参考图按边缘对准照片（仿射，由粗到细的 ECC），写对齐后的图、变换和前后的分块平移 |
+| `align_painting.py` | 由 `run_b311.ps1 -Step stylize` 调用：把组员的参考图对准照片（训练尺寸上分块量平移、加权拟合仿射，几轮收敛），写对齐后的图、变换和前后的分块平移 |
 | `make_ref_view.py` | 生成 ReGS 要的参考视角：`spiral`（不带子命令时就是它）由 `run_flower.ps1 -Step ref` 调用，重建 flower 螺旋路径上的那一帧并留下对齐检查图；`frame` 由 `run_b311.ps1 -Step stylize` 调用，按数据集里参考视角那张帧自己的相机、在训练尺寸上建 |
 | `check_flower.py` | 由 `run_flower.ps1` 调用，检查每一步的产物：训练日志的结束标记和 PSNR、ReGS 能否读入检查点、参考视角对不对得上、渲染图齐不齐；前两项 B311 也用（`train-log --split train` 看训练视角） |
 | `image_metrics.py` | 几个图像度量：清晰度（拉普拉斯方差）、边缘图、相关系数、两张边缘图之间的整体和分块平移；抽帧、参考视角核对、参考图对齐共用 |
