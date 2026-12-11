@@ -29,7 +29,7 @@
 | `check_flower.py` | 由 `run_flower.ps1` 调用，检查每一步的产物：训练日志的结束标记和 PSNR、ReGS 能否读入检查点、参考视角对不对得上、渲染图齐不齐；前两项 B311 也用（`train-log --split train` 看训练视角） |
 | `image_metrics.py` | 几个图像度量：清晰度（拉普拉斯方差）、边缘图、相关系数、两张边缘图之间的整体和分块平移；抽帧、参考视角核对、参考图对齐共用 |
 | `setup_colmap.ps1` | 下载 COLMAP 和词汇树、核对哈希、解压到数据目录的 `tools\`；`-Probe` 用几帧走一遍 COLMAP 全流程 |
-| `b311.json` | B311 的参数：抽帧（原片子目录、段数、锚帧时长、窗口、JPEG 质量、内存预算）、COLMAP 和筛配对、轨迹、各步检查的门槛、对齐、候选、训练、环视图、参考视角、风格化（`stylize`：分辨率、显存分配的设置、迭代次数、加密、检查的门槛） |
+| `b311.json` | B311 的参数：抽帧（原片子目录、段数、锚帧时长、窗口、JPEG 质量、内存预算）、COLMAP 和筛配对、轨迹、各步检查的门槛、对齐、候选、训练、环视图、参考视角、风格化（`stylize`：分辨率、迭代次数、加密、检查的门槛） |
 | `run_b311.ps1` | 跑 B311 流程的一步（`frames`、`sfm`、`refine`、`align`、`candidates`、`3dgs-all`、`prune`、`3dgs`、`review`、`ref`，节日风格化 `stylize`、`styled-review`），每步按退出码、产物和结束标记判断成败 |
 | `extract_frames.py` | 由 `run_b311.ps1` 调用：从原片挑帧；`measure-load` 按 3DGS 的载入方式量每帧内存；`half` 给训练缩一半的图 |
 | `filter_pairs.py` | 由 `run_b311.ps1 -Step sfm` 调用：建模前筛掉配错的对（画面转了半圈才配上的、和骨架模型对不上的）；`self-test` 自测 |
@@ -152,7 +152,7 @@ Python 脚本从 `scene_env.ps1` 设的环境变量 `SCENE_DATA_ROOT` 取数据�
 | `regs/0002` | `train_ref.py` 三处 `torch.load` 加 `weights_only=False` | PyTorch 2.6 起默认只读张量，读不了检查点元组和 `Camera` 对象 |
 | `regs/0003` | `train_ref.py` 的预计算改成逐个视角一遍做完：深度、可见掩码、VGG 匹配放内存，训练循环每次只把挑中视角那份搬进显存；各视角的内容图算完匹配就丢，风格匹配的模板常驻显存。`nnfm.py` 的 `compute_cache` 拆成 `prepare_cache`、`compute_view_cache`（原函数保留）。另外打印预计算和各阶段的用时、变换后有效像素数、显存峰值 | 原来缓存整个运行都留在显存，B311 上千个视角放不下；挑视角、损失和超参数一处不改 |
 | `regs/0004` | `camera_utils.py`：`-r` 没给时仍是作者写死的 1/4，给了就照它 | 读预先缩小一半的 `images_2` 时用 `-r 1` 或 `-r 2`，不用先解码原尺寸的大图；不给 `-r` 的运行和原来一样 |
-| `regs/0005` | `train_ref.py`：读完检查点后放掉模型没取走的部分；预计算时关掉梯度；预计算完把缓存的显存还回去 | B311 第一次试跑时 PyTorch 缓存的显存超过显卡容量、溢到系统内存里，跑得很慢；三处都不改数值 |
+| `regs/0005` | `train_ref.py`：读完检查点后放掉模型没取走的部分；预计算时关掉梯度；预计算每个视角做完、训练时缓存超过显存的 70%，都把没在用的缓存还回去 | 每个视角渲染时要的缓冲大小不同，PyTorch 缓存的显存越积越多；这台机器的驱动开着"CUDA 系统内存回退"，显存不够时不报错，溢到系统内存里，B311 第一次试跑因此很慢，第二次把内存用光了；几处都不改数值 |
 | `gaussian-splatting/0001` | 读 COLMAP 时把 SIMPLE_RADIAL 相机当作针孔 | 和 ReGS 的读法一致，两边才读出同一组相机 |
 
 补丁在别处的临时克隆里改好、提交，用 `git format-patch --zero-commit --no-signature` 导出到这里。不改算法和默认超参数。

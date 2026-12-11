@@ -6,16 +6,17 @@ MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
-B311 上第一次试跑，PyTorch 缓存下来的显存超过了显卡的容量，驱动开始借用
-系统内存，跑得很慢。三处不改数值的改动：读完检查点后放掉模型没取走的部分
-（高阶球谐系数等）；预计算时关掉梯度，不再给每个视角建一份用不上的反向图；
-预计算完把缓存的大块显存还回去。
+B311 上第一次试跑，PyTorch 缓存下来的显存超过了显卡的容量（每个视角渲染时
+要的缓冲大小不同，缓存越积越多），驱动开始借用系统内存，跑得很慢。几处不改
+数值的改动：读完检查点后放掉模型没取走的部分（高阶球谐系数等）；预计算时
+关掉梯度，不再给每个视角建一份用不上的反向图；预计算每个视角做完、训练时
+缓存超过显存的 70%，都把没在用的缓存还回去。
 ---
- train_ref.py | 7 +++++++
- 1 file changed, 7 insertions(+)
+ train_ref.py | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
 
 diff --git a/train_ref.py b/train_ref.py
-index 4d0e185..2dc0526 100755
+index 4d0e185..e379e49 100755
 --- a/train_ref.py
 +++ b/train_ref.py
 @@ -84,6 +84,8 @@ def training(dataset,
@@ -36,13 +37,29 @@ index 4d0e185..2dc0526 100755
      tmpl_content = content_render(viewpoint_stack[scene_id], gaussians, pipe, background)["render"].detach()
      if not skip_style_loss:
          style_loss.prepare_cache(ref_img, tmpl_content, blocks=[2,3,4])
-@@ -158,6 +162,9 @@ def training(dataset,
+@@ -158,6 +162,12 @@ def training(dataset,
              patch_list.append(patch.cpu())
              patch_weight.append(weight.cpu())
              del content
++        # 每个视角渲染时要的缓冲大小不同，PyTorch 留着的缓存会越积越多；驱动开着"CUDA 系统内存回退"时不报错，
++        # 而是溢到系统内存里变得极慢。每个视角做完就把没在用的缓存还回去
++        torch.cuda.empty_cache()
 +    torch.set_grad_enabled(True)
 +    # 预计算时缓存下来的大块显存还回去，训练从干净的状态开始
 +    torch.cuda.empty_cache()
      print("[cache] {} views pre-computed in {:.1f} s".format(len(viewpoint_stack), time.time() - precompute_start))
  
      # training loop setup
+@@ -172,8 +182,12 @@ def training(dataset,
+     valid_counts = []
+     loop_start = time.time()
+     online_logged = False
++    # 补丁：训练时缓存超过显存的 70% 就把没在用的还回去，理由同预计算
++    reserve_limit = int(torch.cuda.get_device_properties(0).total_memory * 0.7)
+     # main training loop
+     for iteration in range(first_iter, opt.iterations + 1):
++        if torch.cuda.memory_reserved() > reserve_limit:
++            torch.cuda.empty_cache()
+         
+         iter_start.record()
+         # Pick a random Camera
