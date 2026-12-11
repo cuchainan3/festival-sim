@@ -134,7 +134,10 @@ namespace FestivalSIM.Splat.EditorTools
             return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Application.dataPath), assetPath));
         }
 
-        static bool TryGetArgument(string name, out string value)
+        /// <summary>
+        /// 取命令行里某个参数后面跟的值，批处理入口共用
+        /// </summary>
+        internal static bool TryGetArgument(string name, out string value)
         {
             string[] arguments = Environment.GetCommandLineArgs();
             for (int i = 0; i < arguments.Length - 1; i++)
