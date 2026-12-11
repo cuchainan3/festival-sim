@@ -79,6 +79,19 @@
     "frame": "0652_00263.jpg",
     "min_edge_corr": 0.5
   },
+  "stylize": {
+    "resolution": 1,
+    "iterations": 3000,
+    "densify_until_iter": 1500,
+    "densify_grad_threshold": 5e-5,
+    "max_gaussian_growth": 1.5,
+    "min_ref_gain_db": 3,
+    "max_depth_rel_median": 0.01,
+    "max_depth_rel_p90": 0.05,
+    "max_shift_px": 2,
+    "min_painting_edge_corr": 0.3,
+    "min_regs_ref_edge_corr": 0.8
+  },
   "probe": {
     "segment": "0621",
     "frames": 30

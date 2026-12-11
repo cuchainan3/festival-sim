@@ -24,20 +24,20 @@
 | `smoke_test.py` | 冒烟测试：环境、两个扩展的前向和反向、两份工作副本里的脚本能导入 |
 | `fetch_data.py` | 下载并整理 LLFF flower 和 Ref-NPR 的参考图，检查两边都读得出，写数据清单；`--verify` 按清单重算哈希 |
 | `run_flower.ps1` | 跑 flower 流程的一步（`3dgs`、`ref`、`regs`、`render`），每步按退出码、产物和日志里的结束标记判断成败 |
-| `make_ref_view.py` | 由 `run_flower.ps1 -Step ref` 调用：重建 ReGS 要的参考视角，渲染螺旋路径的每一帧和参考图比边缘，留下对齐检查图 |
+| `make_ref_view.py` | 生成 ReGS 要的参考视角：`spiral`（不带子命令时就是它）由 `run_flower.ps1 -Step ref` 调用，重建 flower 螺旋路径上的那一帧并留下对齐检查图；`frame` 由 `run_b311.ps1 -Step stylize` 调用，按数据集里参考视角那张帧自己的相机、在训练尺寸上建 |
 | `check_flower.py` | 由 `run_flower.ps1` 调用，检查每一步的产物：训练日志的结束标记和 PSNR、ReGS 能否读入检查点、参考视角对不对得上、渲染图齐不齐；前两项 B311 也用（`train-log --split train` 看训练视角） |
 | `image_metrics.py` | 几个图像度量：清晰度（拉普拉斯方差）、边缘图、相关系数；抽帧和参考视角核对共用 |
 | `setup_colmap.ps1` | 下载 COLMAP 和词汇树、核对哈希、解压到数据目录的 `tools\`；`-Probe` 用几帧走一遍 COLMAP 全流程 |
-| `b311.json` | B311 的参数：抽帧（原片子目录、段数、锚帧时长、窗口、JPEG 质量、内存预算）、COLMAP 和筛配对、轨迹、各步检查的门槛、对齐、候选、训练、环视图、参考视角 |
-| `run_b311.ps1` | 跑 B311 流程的一步（`frames`、`sfm`、`refine`、`align`、`candidates`、`3dgs-all`、`prune`、`3dgs`、`review`、`ref`），每步按退出码、产物和结束标记判断成败 |
+| `b311.json` | B311 的参数：抽帧（原片子目录、段数、锚帧时长、窗口、JPEG 质量、内存预算）、COLMAP 和筛配对、轨迹、各步检查的门槛、对齐、候选、训练、环视图、参考视角、风格化（`stylize`：分辨率、迭代次数、加密、检查的门槛） |
+| `run_b311.ps1` | 跑 B311 流程的一步（`frames`、`sfm`、`refine`、`align`、`candidates`、`3dgs-all`、`prune`、`3dgs`、`review`、`ref`，节日风格化 `stylize`、`styled-review`），每步按退出码、产物和结束标记判断成败 |
 | `extract_frames.py` | 由 `run_b311.ps1` 调用：从原片挑帧；`measure-load` 按 3DGS 的载入方式量每帧内存；`half` 给训练缩一半的图 |
 | `filter_pairs.py` | 由 `run_b311.ps1 -Step sfm` 调用：建模前筛掉配错的对（画面转了半圈才配上的、和骨架模型对不上的）；`self-test` 自测 |
 | `trajectory.py` | 由 `run_b311.ps1 -Step refine` 调用：按每段的相机轨迹找摆错位置的帧，列成删除名单；`self-test` 自测 |
 | `align_world.py` | 由 `run_b311.ps1 -Step align` 调用：算把 COLMAP 模型摆进教室世界坐标的相似变换，写变换文件、`alignment.json` 和俯视图；`self-test` 子命令用造出来的教室自测 |
 | `ref_candidates.py` | 由 `run_b311.ps1 -Step candidates` 调用：参考视角候选的打分、筛选和缩略图 |
-| `render_views.py` | 由 `run_b311.ps1` 的 `prune`、`3dgs`、`review`、`ref` 调用，在原版 3DGS 工作副本里渲染训练结果：按每张帧自己的相机逐帧打分（`score`）；记号处的环视图（`ring`）；导出参考视角的原图、渲染图、相机参数和边缘叠图（`ref`） |
+| `render_views.py` | 由 `run_b311.ps1` 的 `prune`、`3dgs`、`review`、`ref` 调用，在原版 3DGS 工作副本里渲染训练结果：按每张帧自己的相机逐帧打分（`score`）；记号处的环视图（`ring`）；导出参考视角的原图、渲染图、相机参数和边缘叠图（`ref`）；环视相机下的深度（`depth`，风格化前后比几何）。原版 3DGS 的结果和 ReGS 只有基础颜色的结果都认 |
 | `colmap_model.py` | 读 COLMAP 的文本模型（相机、图像、三维点），四元数转旋转、相机中心 |
-| `check_b311.py` | 检查 B311 每一步的产物：抽帧（`frames`）、COLMAP 试跑（`probe`）、建模（`sfm`）、弱帧名单（`weak`）、平差（`refine`）、对齐（`align`）、数据集（`dataset`，在原版 3DGS 工作副本里读）、环视图（`review`）、参考视角（`ref`） |
+| `check_b311.py` | 检查 B311 每一步的产物：抽帧（`frames`）、COLMAP 试跑（`probe`）、建模（`sfm`）、弱帧名单（`weak`）、平差（`refine`）、对齐（`align`）、数据集（`dataset`，在原版 3DGS 工作副本里读）、环视图（`review`）、参考视角（`ref`）；风格化用的参考视角（`regs-ref`）、组员的参考图（`painting`）、风格化的结果（`stylize`） |
 | `patches/` | 对第三方代码的全部改动，按仓库分目录 |
 
 ## 怎么跑
@@ -113,6 +113,15 @@
 
 10. 参考视角导出：先在 `b311.json` 的 `reference.frame` 填挑中的帧（例如 `0652_00229.jpg`），再 `run_b311.ps1 -Step ref`，输出在 `data\refs\b311\view\`：`ref_photo.jpg`（去畸变的原图，给画参考图的同学照着画）、`ref_render.png`（同一相机的渲染图）、`ref_camera.json`（相机参数，含 Unity 坐标里的位置和朝向）、`ref_check.png`（原图的边缘红、渲染图的绿，重合处发黄）。渲染图和原图的边缘相关低于 0.5 判失败。
 
+11. 节日风格化（`docs/plans/scene/stylization/`）：
+    - 把组员的参考图放进 `data\refs\b311\<节日小写>\`（`christmas`、`halloween`、`springfestival`），目录里只放这一张 png 或 jpg，原图不会被改。
+    - `run_b311.ps1 -Step stylize -Festival <Christmas|Halloween|SpringFestival>`：
+      - 第一次先在 `data\refs\b311\regs_ref\` 建 ReGS 用的参考视角（`make_ref_view.py frame`）；日常版重训过或 `b311.json` 的分辨率改了，会自动重建。
+      - 查参考图：尺寸要是照片（3826×2137）的整数分之一；缩到训练尺寸后不能整体挪动；轮廓和照片差得多时停下，叠图在 `output\regs\b311_<节日小写>\ref_input\painting_edges.png`（红是参考图的边缘、绿是照片的），看过没问题加 `-PaintingReviewed -Force` 重跑。
+      - ReGS 从日常版检查点开始风格化，输出在 `output\regs\b311_<节日小写>\`；参考视角和缩好的参考图在它的 `ref_input\`（ReGS 从参考图所在的目录读参考视角）。
+    - `run_b311.ps1 -Step styled-review -Festival <同上>`：输出在 `review\b311_<节日小写>\`：环视图和总览、`ring_depth.npz`、`ref_painting.png`（参考图）、`ref_before.png`、`ref_after.png`（参考视角上风格化前后）、`stylize_check.json`。查高斯数涨了多少、参考视角上是否比风格化前明显接近参考图、环视相机下的深度和日常版是否一致（日常版的深度第一次时渲染到 `review\b311\ring_depth.npz`）。
+    - `-Iterations N` 不是 `b311.json` 的值时算试跑，目录名后加 `_it<N>`；`-Festival smoke` 是阶段 1 用试验参考图跑通用的。
+
 已有输出时这几步都要加 `-Force` 才重跑（候选和环视图每次都重建）。
 
 Python 脚本从 `scene_env.ps1` 设的环境变量 `SCENE_DATA_ROOT` 取数据目录，所以要在加载过它的 PowerShell 里运行；也可以用 `--data-root` 直接给。
@@ -139,6 +148,8 @@ Python 脚本从 `scene_env.ps1` 设的环境变量 `SCENE_DATA_ROOT` 取数据�
 |---|---|---|
 | `regs/0001` | 删掉光栅器 Python 包里的调试 `print` 和两处 `exit()`，文件恢复成上游 `59f5f77` 的内容 | 否则训练在第一次光栅化时就以退出码 0 结束 |
 | `regs/0002` | `train_ref.py` 三处 `torch.load` 加 `weights_only=False` | PyTorch 2.6 起默认只读张量，读不了检查点元组和 `Camera` 对象 |
+| `regs/0003` | `train_ref.py` 的预计算改成逐个视角一遍做完：深度、可见掩码、VGG 匹配放内存，训练循环每次只把挑中视角那份搬进显存；各视角的内容图算完匹配就丢，风格匹配的模板常驻显存。`nnfm.py` 的 `compute_cache` 拆成 `prepare_cache`、`compute_view_cache`（原函数保留）。另外打印预计算和各阶段的用时、变换后有效像素数、显存峰值 | 原来缓存整个运行都留在显存，B311 上千个视角放不下；挑视角、损失和超参数一处不改 |
+| `regs/0004` | `camera_utils.py`：`-r` 没给时仍是作者写死的 1/4，给了就照它 | 读预先缩小一半的 `images_2` 时用 `-r 1` 或 `-r 2`，不用先解码原尺寸的大图；不给 `-r` 的运行和原来一样 |
 | `gaussian-splatting/0001` | 读 COLMAP 时把 SIMPLE_RADIAL 相机当作针孔 | 和 ReGS 的读法一致，两边才读出同一组相机 |
 
 补丁在别处的临时克隆里改好、提交，用 `git format-patch --zero-commit --no-signature` 导出到这里。不改算法和默认超参数。

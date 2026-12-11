@@ -1,5 +1,5 @@
 ﻿# 跑 B311 重建流程的一步；每步按退出码、预期产物和结束标记判断成败
-# 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm|refine|align|candidates|3dgs-all|prune|3dgs|review|ref> [-Workers N] [-Mapper global|incremental] [-ReuseMatches] [-Force]
+# 用法：powershell -ExecutionPolicy Bypass -File run_b311.ps1 -Step <frames|sfm|refine|align|candidates|3dgs-all|prune|3dgs|review|ref|stylize|styled-review> [-Workers N] [-Mapper global|incremental] [-ReuseMatches] [-Festival 节日] [-Iterations N] [-PaintingReviewed] [-Force]
 # frames：从原片抽帧到 data\b311\frames，检查，按 3DGS 的载入方式量内存；前后核对原片没被改动
 # sfm：COLMAP 提特征、配对（同段相邻、画面相似、锚帧两两）；筛掉配错的对（转了半圈的、和骨架模型对不上的）再建模到 data\b311\colmap，检查注册情况和倒着放的帧；前后核对帧没被改动
 # refine：按轨迹去掉摆错位置的帧，去掉误差大的三维点、整体平差，再去掉三维点观测太少（位置约束不住）的帧，到 data\b311\colmap\refined，检查误差
@@ -10,12 +10,20 @@
 # 3dgs：用去掉摆错帧的模型再训练到 output\3dgs\b311（正式结果），检查同上，再给参与训练的帧逐帧打分、查平均 PSNR
 # review：在记号上方眼高处渲染一圈环视图和总览，到 review\b311
 # ref：按 b311.json 的 reference.frame 导出参考视角的原图、渲染图、相机参数、边缘叠图，到 data\refs\b311\view
+# stylize：ReGS 按组员的参考图（data\refs\b311\<节日小写>\ 里唯一的一张 png 或 jpg）风格化日常版，到 output\regs\b311_<节日小写>；
+#   参考视角（data\refs\b311\regs_ref）没有或和现在的检查点、分辨率对不上时先重建；参考图先查尺寸、整体平移和轮廓
+# styled-review：风格化结果的环视图、环视相机下的深度、参考视角的渲染，到 review\b311_<节日小写>，查高斯数、参考视角和几何
+# -Festival：Christmas、Halloween、SpringFestival，试跑用 smoke；-Iterations：不是 b311.json 的值时算试跑，目录名后加 _it<N>
+# -PaintingReviewed：参考图的轮廓和照片差得多、你看过叠图同意用时加
 # -Force：输出已存在时删掉重跑；-Mapper：建模用全局（默认）还是增量；-ReuseMatches：sfm 沿用已有的特征和配对，只重新筛对和建模
 param(
-    [Parameter(Mandatory)][ValidateSet('frames', 'sfm', 'refine', 'align', 'candidates', '3dgs-all', 'prune', '3dgs', 'review', 'ref')][string]$Step,
+    [Parameter(Mandatory)][ValidateSet('frames', 'sfm', 'refine', 'align', 'candidates', '3dgs-all', 'prune', '3dgs', 'review', 'ref', 'stylize', 'styled-review')][string]$Step,
     [int]$Workers = 6,
     [ValidateSet('global', 'incremental')][string]$Mapper = 'global',
     [switch]$ReuseMatches,
+    [ValidateSet('Christmas', 'Halloween', 'SpringFestival', 'smoke')][string]$Festival,
+    [int]$Iterations = 0,
+    [switch]$PaintingReviewed,
     [switch]$Force
 )
 
@@ -43,6 +51,13 @@ $PruneDir = Join-Path $B311Root 'prune'
 $PrunedDir = Join-Path $B311Root 'dataset_pruned'
 $RegsDir = Join-Path $SceneWorkDir 'ReGS'
 $ReviewRoot = Join-Path $SceneDataRoot 'review'
+# 风格化（stylization 规划）：参考视角、组员的参考图、ReGS 的输出
+$RefsB311 = Join-Path $RefRoot 'b311'
+$RegsRefDir = Join-Path $RefsB311 'regs_ref'
+$RefViewDir = Join-Path $RefsB311 'view'
+$StyledRoot = Join-Path $OutputRoot 'regs'
+$DailyCheckpoint = Join-Path $ModelDir ('chkpnt{0}.pth' -f $B311.train.iterations)
+$DailyPly = Join-Path $ModelDir ('point_cloud\iteration_{0}\point_cloud.ply' -f $B311.train.iterations)
 
 # 输出被管道接走时 Python 会攒着不打、tqdm 会刷得太勤；这两项只影响输出
 $env:PYTHONUNBUFFERED = '1'
@@ -445,9 +460,10 @@ function Invoke-RenderViews {
         [Parameter(Mandatory)][string[]]$Arguments,
         [Parameter(Mandatory)][string]$Name,
         [string]$Model = $ModelDir,
+        [int]$Iteration = [int]$B311.train.iterations,
         [string]$Hint = '；先跑 -Step 3dgs'
     )
-    $iterations = [int]$B311.train.iterations
+    $iterations = $Iteration
     Assert-Exists -Paths @((Join-Path $Model "point_cloud\iteration_$iterations\point_cloud.ply")) -Hint $Hint
     Invoke-Python -WorkDir $GsDir -LogPath (Join-Path $SceneLogsDir "run_b311-$Name.log") -ArgumentList (@(
         (Join-Path $PSScriptRoot 'render_views.py'), $Command, '--gs-dir', $GsDir, '--model', $Model,
@@ -528,6 +544,145 @@ function Invoke-Reference {
     }
 }
 
+function Get-StyleRun {
+    # 一次风格化的名字和目录：b311_<节日小写>；-Iterations 不是 b311.json 的值时算试跑，名字后加 _it<N>
+    if (-not $Festival) {
+        throw '风格化要给 -Festival（Christmas、Halloween、SpringFestival，试跑用 smoke）'
+    }
+    $formal = [int]$B311.stylize.iterations
+    $count = if ($Iterations -gt 0) { $Iterations } else { $formal }
+    $name = 'b311_' + $Festival.ToLower()
+    if ($count -ne $formal) {
+        $name += "_it$count"
+    }
+    return [pscustomobject]@{
+        Name = $name
+        Iterations = $count
+        PaintingDir = Join-Path $RefsB311 $Festival.ToLower()
+        Model = Join-Path $StyledRoot $name
+        Review = Join-Path $ReviewRoot $name
+    }
+}
+
+function Get-Painting {
+    # 组员的参考图：目录里正好一张 png 或 jpg，原图不动
+    param([Parameter(Mandatory)][string]$Dir)
+    Assert-Exists -Paths @($Dir) -Hint '；把组员的参考图放进这个目录'
+    $files = @(Get-ChildItem -LiteralPath $Dir -File | Where-Object { $_.Extension -match '^\.(png|jpe?g)$' })
+    if ($files.Count -ne 1) {
+        throw "$Dir 里要正好有一张参考图（png 或 jpg），现在有 $($files.Count) 张"
+    }
+    return $files[0].FullName
+}
+
+function Invoke-RegsRef {
+    # 风格化用的参考视角：已有、而且和现在的检查点、分辨率对得上就沿用，否则重建
+    $check = @((Join-Path $PSScriptRoot 'check_b311.py'), 'regs-ref', '--config', $Config, '--ref-dir', $RegsRefDir,
+        '--view-dir', $RefViewDir, '--dataset', $DatasetDir, '--checkpoint', $DailyCheckpoint)
+    if (Test-Path -LiteralPath (Join-Path $RegsRefDir 'ref_view.json')) {
+        try {
+            Invoke-Native -FilePath $ScenePython -ArgumentList $check
+            return '沿用已有的参考视角'
+        }
+        catch {
+            Write-Host "已有的参考视角对不上，重建：$($_.Exception.Message)"
+        }
+    }
+    Assert-Exists -Paths @($DailyCheckpoint, (Join-Path $RefViewDir 'ref_render.png')) -Hint '；先跑 -Step 3dgs 和 -Step ref'
+    $dir = New-StepOutput -Path $RegsRefDir -Root $RefsB311 -Replace
+    # 读 dataset（全部帧）而不是删帧后的：参考视角那张帧一定在里面，两边的相机位姿一样
+    Invoke-Python -WorkDir $RegsDir -LogPath (Join-Path $SceneLogsDir 'run_b311-regs-ref.log') -ArgumentList @(
+        (Join-Path $PSScriptRoot 'make_ref_view.py'), 'frame', '--regs-dir', $RegsDir, '--dataset', $DatasetDir,
+        '--images', (Join-Path $DatasetDir 'images_2'), '--frame', [string]$B311.reference.frame,
+        '--resolution', "$($B311.stylize.resolution)", '--checkpoint', $DailyCheckpoint, '--out-dir', $dir)
+    Invoke-Native -FilePath $ScenePython -ArgumentList $check
+    '重建了参考视角'
+}
+
+function Invoke-Stylize {
+    $run = Get-StyleRun
+    $painting = Get-Painting -Dir $run.PaintingDir
+    Invoke-SceneStep -Script $ScriptName -Step "stylize-ref-$($run.Name)" -Action { Invoke-RegsRef }
+    $model = New-StepOutput -Path $run.Model -Root $StyledRoot -Force:$Force
+    # ReGS 从参考图所在的目录读 ref_view.pth、ref_view.png，所以这次运行的参考视角和缩好的参考图放在一起
+    $inputDir = Join-Path $model 'ref_input'
+    Invoke-SceneStep -Script $ScriptName -Step "stylize-painting-$($run.Name)" -Action {
+        $arguments = @((Join-Path $PSScriptRoot 'check_b311.py'), 'painting', '--config', $Config, '--painting', $painting,
+            '--photo', (Join-Path $RefViewDir 'ref_photo.jpg'), '--ref-dir', $RegsRefDir, '--out-dir', $inputDir)
+        if ($PaintingReviewed) {
+            $arguments += '--reviewed'
+        }
+        Invoke-Native -FilePath $ScenePython -ArgumentList $arguments
+        foreach ($name in @('ref_view.pth', 'ref_view.png', 'ref_view.json')) {
+            Copy-Item -LiteralPath (Join-Path $RegsRefDir $name) -Destination $inputDir
+        }
+        $painting
+    }
+
+    $options = $B311.stylize
+    $log = Join-Path $SceneLogsDir "run_b311-stylize-$($run.Name).log"
+    $samples = Join-Path $SceneLogsDir "run_b311-stylize-$($run.Name)-usage.csv"
+    # 照作者的 demo.sh；B311 不加 --eval（全部帧参与，和日常版一样），图片读 images_2 按 -r 缩小、放内存
+    # -s 是删帧后的数据集，-i 给完整路径（同 Invoke-Train3dgs）；加密截止不随 -Iterations 缩短，短跑也经过几轮加密
+    $arguments = @('train_ref.py', '-s', $PrunedDir, '-m', $model, '-i', (Join-Path $DatasetDir 'images_2'),
+        '-r', "$($options.resolution)", '--data_device', 'cpu', '--convert_SHs_python', '--sh_degree', '3',
+        '--start_checkpoint', $DailyCheckpoint, '--iterations', "$($run.Iterations)",
+        '--densify_until_iter', "$($options.densify_until_iter)", '--densify_grad_threshold', "$($options.densify_grad_threshold)",
+        '--ref_img', (Join-Path $inputDir 'painting.png'), '--scene_id', '-1')
+    Invoke-SceneStep -Script $ScriptName -Step "stylize-train-$($run.Name)" -Action {
+        $usage = Invoke-WithResourceSampling -SampleFile $samples -Action {
+            Invoke-Python -WorkDir $RegsDir -ArgumentList $arguments -LogPath $log
+        }
+        "$($run.Iterations) 次迭代，$usage"
+    }
+    Invoke-SceneStep -Script $ScriptName -Step "stylize-check-$($run.Name)" -Action {
+        Assert-Exists -Paths @((Join-Path $model "point_cloud\iteration_$($run.Iterations)\point_cloud.ply"))
+        Invoke-Native -FilePath $ScenePython -ArgumentList @((Join-Path $PSScriptRoot 'check_flower.py'), 'train-log', '--log', $log)
+        $model
+    }
+}
+
+function Invoke-StyledReview {
+    $run = Get-StyleRun
+    $model = $run.Model
+    $inputDir = Join-Path $model 'ref_input'
+    $hint = '；先跑 -Step stylize'
+    Assert-Exists -Paths @((Join-Path $model "point_cloud\iteration_$($run.Iterations)\point_cloud.ply"), (Join-Path $inputDir 'painting.png')) -Hint $hint
+    # 日常版的深度只渲染一次，放在日常版的复核目录里（-Step review 重建那个目录后会再渲染）
+    $dailyDepth = Join-Path $ReviewRoot 'b311\ring_depth.npz'
+    if (-not (Test-Path -LiteralPath $dailyDepth)) {
+        Invoke-SceneStep -Script $ScriptName -Step 'review-depth' -Action {
+            Invoke-RenderViews -Name 'review-depth' -Command 'depth' -Arguments @('--config', $Config, '--out-dir', (Join-Path $ReviewRoot 'b311'))
+            $dailyDepth
+        }
+    }
+    $out = New-StepOutput -Path $run.Review -Root $ReviewRoot -Replace
+    $refOut = Join-Path $out 'ref'
+    New-Item -ItemType Directory -Path $refOut | Out-Null
+    Invoke-SceneStep -Script $ScriptName -Step "styled-review-render-$($run.Name)" -Action {
+        $styled = @{ Model = $model; Iteration = $run.Iterations; Hint = $hint }
+        Invoke-RenderViews -Name "styled-review-$($run.Name)" -Command 'ring' -Arguments @('--config', $Config, '--out-dir', $out) @styled
+        Invoke-RenderViews -Name "styled-depth-$($run.Name)" -Command 'depth' -Arguments @('--config', $Config, '--out-dir', $out) @styled
+        Invoke-RenderViews -Name "styled-ref-$($run.Name)" -Command 'ref' -Arguments @('--frame', [string]$B311.reference.frame, '--out-dir', $refOut) @styled
+        # 并排看：参考图、参考视角风格化前、风格化后
+        Copy-Item -LiteralPath (Join-Path $inputDir 'painting.png') -Destination (Join-Path $out 'ref_painting.png')
+        Copy-Item -LiteralPath (Join-Path $RefViewDir 'ref_render.png') -Destination (Join-Path $out 'ref_before.png')
+        Copy-Item -LiteralPath (Join-Path $refOut 'ref_render.png') -Destination (Join-Path $out 'ref_after.png')
+        $out
+    }
+    Invoke-SceneStep -Script $ScriptName -Step "styled-review-check-$($run.Name)" -Action {
+        Invoke-Native -FilePath $ScenePython -ArgumentList @(
+            (Join-Path $PSScriptRoot 'check_b311.py'), 'review', '--config', $Config, '--review-dir', $out, '--dataset', $DatasetDir)
+        Invoke-Native -FilePath $ScenePython -ArgumentList @(
+            (Join-Path $PSScriptRoot 'check_b311.py'), 'stylize', '--config', $Config,
+            '--styled-ply', (Join-Path $model "point_cloud\iteration_$($run.Iterations)\point_cloud.ply"), '--daily-ply', $DailyPly,
+            '--painting', (Join-Path $inputDir 'painting.png'), '--daily-ref', (Join-Path $RefViewDir 'ref_render.png'),
+            '--styled-ref', (Join-Path $refOut 'ref_render.png'), '--daily-depth', $dailyDepth,
+            '--styled-depth', (Join-Path $out 'ring_depth.npz'), '--output', (Join-Path $out 'stylize_check.json'))
+        Join-Path $out 'ring_overview.jpg'
+    }
+}
+
 switch ($Step) {
     'frames' { Invoke-ExtractFrames }
     'sfm' { Invoke-Sfm }
@@ -542,6 +697,8 @@ switch ($Step) {
     }
     'review' { Invoke-Review }
     'ref' { Invoke-Reference }
+    'stylize' { Invoke-Stylize }
+    'styled-review' { Invoke-StyledReview }
 }
 
 'RUN_B311_{0}_DONE' -f $Step.ToUpper()

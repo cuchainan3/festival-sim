@@ -8,6 +8,10 @@
     python render_views.py ref --gs-dir <3DGS 工作副本> --model <训练输出> --iteration 30000 --dataset <数据集>
             --frame <帧名> --out-dir <参考视角目录>
         按数据集里这张帧的相机渲染，写 ref_photo.jpg、ref_render.png、ref_camera.json、ref_check.png 四个文件
+    python render_views.py depth --gs-dir <3DGS 工作副本> --model <训练输出> --iteration 30000 --dataset <数据集>
+            --config b311.json --out-dir <复核目录>
+        环视图那些相机下的深度（每个像素上按不透明度叠加的相机坐标 z，背景为 0），
+        写 ring_depth.npz（键是环视图的文件名去掉 .png，float16），风格化前后按它核对几何没变
     python render_views.py score --gs-dir <3DGS 工作副本> --model <训练输出> --iteration 30000 --dataset <数据集>
             [--sparse <模型目录>] --min-psnr 18 --out-dir <输出目录>
         按模型里每张帧自己的相机渲染训练尺寸的图，和 images_2 里的原图比 PSNR、边缘相关，
@@ -15,6 +19,7 @@
 结束时打印 RENDER_VIEWS_DONE。
 
 坐标：训练数据是 x 右、y 下、z 前（地面 y = 0，记号在原点）；Unity 里把 y 取反。
+--model 的 .ply 可以是原版 3DGS 的（3 阶球谐），也可以是 ReGS 风格化的（只有基础颜色，0 阶）：阶数从表头读。
 """
 
 import argparse
@@ -54,22 +59,55 @@ class Renderer:
         parser = argparse.ArgumentParser()
         self._pipe = PipelineParams(parser).extract(parser.parse_args([]))
         self._background = torch.zeros(3, dtype=torch.float32, device='cuda')
-        self.gaussians = GaussianModel(3)
-        self.gaussians.load_ply(os.path.join(model, 'point_cloud', f'iteration_{iteration}', 'point_cloud.ply'))
-        print(f'载入 {self.gaussians.get_xyz.shape[0]} 个高斯（第 {iteration} 次迭代）', flush=True)
+        path = os.path.join(model, 'point_cloud', f'iteration_{iteration}', 'point_cloud.ply')
+        sh_degree = ply_sh_degree(path)
+        self.gaussians = GaussianModel(sh_degree)
+        self.gaussians.load_ply(path)
+        print(f'载入 {self.gaussians.get_xyz.shape[0]} 个高斯（第 {iteration} 次迭代，球谐 {sh_degree} 阶）', flush=True)
 
-    def render(self, camera_to_world, position, width, height, fov_x, fov_y):
+    def _camera(self, camera_to_world, position, width, height, fov_x, fov_y):
         # camera_to_world 的三列是相机的右、下、前在世界里的方向；3DGS 的 R 就是它，T 是世界到相机的平移
         torch = self._torch
         translation = -camera_to_world.T @ position
         view = torch.tensor(self._world_to_view(camera_to_world, translation)).transpose(0, 1).cuda()
         projection = self._projection(znear=ZNEAR, zfar=ZFAR, fovX=fov_x, fovY=fov_y).transpose(0, 1).cuda()
         full = view.unsqueeze(0).bmm(projection.unsqueeze(0)).squeeze(0)
-        camera = self._mini_cam(width, height, fov_y, fov_x, ZNEAR, ZFAR, view, full)
+        return self._mini_cam(width, height, fov_y, fov_x, ZNEAR, ZFAR, view, full)
+
+    def render(self, camera_to_world, position, width, height, fov_x, fov_y):
+        torch = self._torch
+        camera = self._camera(camera_to_world, position, width, height, fov_x, fov_y)
         with torch.no_grad():
             image = self._render(camera, self.gaussians, self._pipe, self._background)['render']
         rgb = (image.clamp(0.0, 1.0).permute(1, 2, 0).cpu().numpy() * 255.0 + 0.5).astype(np.uint8)
         return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
+    def render_depth(self, camera_to_world, position, width, height, fov_x, fov_y):
+        # 照 ReGS 的 depth_render：每个高斯在相机坐标里的 z 当颜色渲染，得到按不透明度叠加的深度（米），背景为 0
+        torch = self._torch
+        camera = self._camera(camera_to_world, position, width, height, fov_x, fov_y)
+        with torch.no_grad():
+            xyz = self.gaussians.get_xyz
+            points = torch.cat([xyz, torch.ones_like(xyz[:, :1])], dim=1) @ camera.world_view_transform
+            depth = (points[:, 2] / points[:, 3]).unsqueeze(1).repeat(1, 3)
+            image = self._render(camera, self.gaussians, self._pipe, self._background, override_color=depth)['render']
+        return image[0].cpu().numpy()
+
+
+def ply_sh_degree(path):
+    # 表头里 f_rest_* 的个数是 3 × ((阶数 + 1)² - 1)；ReGS 风格化的结果没有 f_rest，是 0 阶
+    rest = 0
+    with open(path, 'rb') as stream:
+        for line in stream:
+            text = line.decode('ascii', errors='replace').strip()
+            if text.startswith('property') and text.split()[-1].startswith('f_rest_'):
+                rest += 1
+            if text == 'end_header':
+                break
+    degree = round(math.sqrt(rest / 3 + 1)) - 1
+    if 3 * ((degree + 1) ** 2 - 1) != rest:
+        raise RuntimeError(f'{path} 有 {rest} 个 f_rest，对不上任何球谐阶数')
+    return degree
 
 
 def read_dataset_model(gs_dir, dataset, sparse=None):
@@ -114,7 +152,8 @@ def ring_name(yaw, pitch):
     return f'ring_y{yaw:03d}_p{pitch:+03d}.png'
 
 
-def run_ring(args):
+def ring_setup(args):
+    # 环视图的公共部分：视角、训练图的尺寸、眼睛的位置、朝向和俯仰
     with open(args.config, encoding='utf-8') as stream:
         options = json.load(stream)['review']
     cameras, images = read_dataset_model(args.gs_dir, args.dataset)
@@ -122,10 +161,15 @@ def run_ring(args):
         raise RuntimeError(f'数据集有 {len(cameras)} 个相机，环视图按共用一个相机写的')
     fov_x, fov_y = field_of_view(next(iter(cameras.values())))
     width, height = train_size(args.dataset, next(iter(images.values())).name)
-    renderer = Renderer(args.gs_dir, args.model, args.iteration)
     position = np.array([0.0, -float(options['eye_height_m']), 0.0])
     yaws = list(range(0, 360, int(options['yaw_step_deg'])))
     pitches = [int(value) for value in options['pitches_deg']]
+    return options, fov_x, fov_y, width, height, position, yaws, pitches
+
+
+def run_ring(args):
+    options, fov_x, fov_y, width, height, position, yaws, pitches = ring_setup(args)
+    renderer = Renderer(args.gs_dir, args.model, args.iteration)
     print(f'眼高 {options["eye_height_m"]} 米，{width}×{height}，水平视角 {math.degrees(fov_x):.1f} 度，'
           f'{len(yaws)} 个朝向 × {len(pitches)} 个俯仰', flush=True)
 
@@ -146,6 +190,20 @@ def run_ring(args):
     overview = os.path.join(args.out_dir, 'ring_overview.jpg')
     cv2.imwrite(overview, np.vstack(rows), [cv2.IMWRITE_JPEG_QUALITY, 90])
     print(f'写了 {len(yaws) * len(pitches)} 张环视图和 {overview}', flush=True)
+
+
+def run_depth(args):
+    _, fov_x, fov_y, width, height, position, yaws, pitches = ring_setup(args)
+    renderer = Renderer(args.gs_dir, args.model, args.iteration)
+    depths = {}
+    for pitch in pitches:
+        for yaw in yaws:
+            depth = renderer.render_depth(ring_rotation(yaw, pitch), position, width, height, fov_x, fov_y)
+            depths[os.path.splitext(ring_name(yaw, pitch))[0]] = depth.astype(np.float16)
+    path = os.path.join(args.out_dir, 'ring_depth.npz')
+    np.savez_compressed(path, **depths)
+    values = np.concatenate([depth[depth > 0].astype(np.float32) for depth in depths.values()])
+    print(f'写了 {len(depths)} 张深度到 {path}；有深度的像素里中位数 {np.median(values):.2f} 米', flush=True)
 
 
 def unity_pose(camera_to_world, position):
@@ -256,14 +314,14 @@ def run_score(args):
 def main():
     parser = argparse.ArgumentParser(description='按给定相机渲染 3DGS 的训练结果')
     commands = parser.add_subparsers(dest='command', required=True)
-    for name in ('ring', 'ref', 'score'):
+    for name in ('ring', 'depth', 'ref', 'score'):
         command = commands.add_parser(name)
         command.add_argument('--gs-dir', required=True)
         command.add_argument('--model', required=True)
         command.add_argument('--iteration', type=int, required=True)
         command.add_argument('--dataset', required=True)
         command.add_argument('--out-dir', required=True)
-        if name == 'ring':
+        if name in ('ring', 'depth'):
             command.add_argument('--config', required=True)
         elif name == 'ref':
             command.add_argument('--frame', required=True)
@@ -273,6 +331,8 @@ def main():
     args = parser.parse_args()
     if args.command == 'ring':
         run_ring(args)
+    elif args.command == 'depth':
+        run_depth(args)
     elif args.command == 'ref':
         run_ref(args)
     else:

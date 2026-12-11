@@ -29,6 +29,18 @@
     python check_b311.py ref --config b311.json --ref-dir <参考视角目录> --dataset <数据集>
         四个文件齐、帧是 reference.frame 那张；原图和数据集里的一样，渲染图和 images_2 同尺寸，
         两者的边缘相关不低于 min_edge_corr，且和 ref_camera.json 里记的相符
+    python check_b311.py regs-ref --config b311.json --ref-dir <regs_ref> --view-dir <refs\\b311\\view> --dataset <数据集>
+            --checkpoint <日常版检查点>
+        风格化用的参考视角（make_ref_view.py frame 的输出）：三个文件齐、帧是 reference.frame 那张、宽高等于训练尺寸
+        （images_2 按 stylize.resolution 缩小）、检查点没换过；ref_view.png 和导出参考视角时的渲染图边缘相关达标
+    python check_b311.py painting --config b311.json --painting <参考图> --photo <ref_photo.jpg> --ref-dir <regs_ref>
+            --out-dir <本次运行的 ref_input> [--reviewed]
+        组员的参考图：尺寸是照片的整数分之一；缩到训练尺寸后和照片之间没有整体平移；轮廓和照片的边缘相关低于提示线时
+        写叠图并失败，除非加了 --reviewed（你看过叠图、同意）。通过时把缩好的图写成 <out-dir>\\painting.png
+    python check_b311.py stylize --config b311.json --styled-ply <风格化的 .ply> --daily-ply <日常版的 .ply>
+            --painting <ref_input\\painting.png> --daily-ref <日常版的参考视角渲染> --styled-ref <风格化后的参考视角渲染>
+            --daily-depth <日常版的 ring_depth.npz> --styled-depth <风格化后的 ring_depth.npz> --output <结果 json>
+        高斯数增长不超过上限；参考视角上风格化后比风格化前更接近参考图；环视图相机下的深度和日常版一致
 通过时最后一行打印 CHECK_B311_OK；失败以非零退出码结束。
 """
 
@@ -514,6 +526,179 @@ def check_ref(args):
         raise RuntimeError(f'{len(problems)} 个问题')
 
 
+def report(problems):
+    if problems:
+        for problem in problems:
+            print('问题：' + problem)
+        raise RuntimeError(f'{len(problems)} 个问题')
+
+
+def check_regs_ref(args):
+    import cv2
+
+    import image_metrics
+
+    with open(args.config, encoding='utf-8') as stream:
+        options = json.load(stream)
+    names = ['ref_view.pth', 'ref_view.png', 'ref_view.json']
+    missing = [name for name in names if not os.path.isfile(os.path.join(args.ref_dir, name))]
+    if missing:
+        raise RuntimeError('缺 ' + '、'.join(missing))
+    with open(os.path.join(args.ref_dir, 'ref_view.json'), encoding='utf-8') as stream:
+        info = json.load(stream)
+    problems = []
+    frame = options['reference']['frame']
+    if info['frame'] != frame:
+        problems.append(f'参考视角是 {info["frame"]}，b311.json 里填的是 {frame}')
+    resolution = int(options['stylize']['resolution'])
+    if info['resolution'] != resolution:
+        problems.append(f'参考视角按 -r {info["resolution"]} 建的，b311.json 里是 {resolution}')
+    half = cv2.imread(os.path.join(args.dataset, 'images_2', frame))
+    expected = (round(half.shape[1] / resolution), round(half.shape[0] / resolution))
+    if (info['width'], info['height']) != expected:
+        problems.append(f'参考相机 {info["width"]}×{info["height"]}，训练尺寸是 {expected[0]}×{expected[1]}')
+    stat = os.stat(args.checkpoint)
+    if (os.path.normcase(info['checkpoint']) != os.path.normcase(os.path.abspath(args.checkpoint))
+            or info['checkpoint_size'] != stat.st_size or info['checkpoint_mtime'] != int(stat.st_mtime)):
+        problems.append('参考视角不是用现在的日常版检查点建的')
+    view = cv2.imread(os.path.join(args.ref_dir, 'ref_view.png'))
+    if (view.shape[1], view.shape[0]) != (info['width'], info['height']):
+        problems.append(f'ref_view.png 是 {view.shape[1]}×{view.shape[0]}，和记录的宽高不一样')
+    else:
+        render = cv2.imread(os.path.join(args.view_dir, 'ref_render.png'))
+        if render.shape != view.shape:
+            render = cv2.resize(render, (view.shape[1], view.shape[0]), interpolation=cv2.INTER_AREA)
+        correlation = image_metrics.correlation(image_metrics.edge_map(view), image_metrics.edge_map(render))
+        floor = options['stylize']['min_regs_ref_edge_corr']
+        print(f'参考视角 {info["width"]}×{info["height"]}；和导出时的渲染图边缘相关 {correlation:.3f}（门槛 {floor}）')
+        if correlation < floor:
+            problems.append(f'和导出时的渲染图边缘相关 {correlation:.3f} 低于 {floor}')
+    report(problems)
+
+
+def check_painting(args):
+    import cv2
+
+    import image_metrics
+
+    with open(args.config, encoding='utf-8') as stream:
+        options = json.load(stream)['stylize']
+    with open(os.path.join(args.ref_dir, 'ref_view.json'), encoding='utf-8') as stream:
+        size = json.load(stream)
+    width, height = size['width'], size['height']
+    painting = cv2.imread(args.painting, cv2.IMREAD_COLOR)
+    photo = cv2.imread(args.photo, cv2.IMREAD_COLOR)
+    if painting is None:
+        raise RuntimeError(f'读不出参考图：{args.painting}')
+    full_width, full_height = photo.shape[1], photo.shape[0]
+    painted_width, painted_height = painting.shape[1], painting.shape[0]
+
+    # 只认照片的整数分之一：画布换成 16:9 再裁切或补边，宽高比只差不到 1%，但整幅画会错开十几个像素
+    divisors = [k for k in range(1, 5)
+                if abs(painted_width - full_width / k) <= 1 and abs(painted_height - full_height / k) <= 1]
+    print(f'参考图 {painted_width}×{painted_height}；照片 {full_width}×{full_height}；训练尺寸 {width}×{height}')
+    if not divisors:
+        raise RuntimeError(f'参考图的尺寸 {painted_width}×{painted_height} 不是照片 {full_width}×{full_height} 的整数分之一，'
+                           '可能被裁切、补边或拉伸过，先问清楚再用')
+
+    small = cv2.resize(painting, (width, height), interpolation=cv2.INTER_AREA)
+    photo_small = cv2.resize(photo, (width, height), interpolation=cv2.INTER_AREA)
+    painting_edges = image_metrics.edge_map(small)
+    photo_edges = image_metrics.edge_map(photo_small)
+    # 相位相关求整体平移（同 make_ref_view.py）；画在照片上的图不该整体挪动
+    window = cv2.createHanningWindow((width, height), cv2.CV_32F)
+    (shift_x, shift_y), _ = cv2.phaseCorrelate(photo_edges.astype(np.float32), painting_edges.astype(np.float32), window)
+    correlation = image_metrics.correlation(painting_edges, photo_edges)
+    result = {'painting': os.path.abspath(args.painting), 'size': [painted_width, painted_height],
+              'shift_px': [round(shift_x, 2), round(shift_y, 2)], 'edge_correlation': round(correlation, 4),
+              'reviewed': bool(args.reviewed)}
+    os.makedirs(args.out_dir, exist_ok=True)
+    with open(os.path.join(args.out_dir, 'painting_check.json'), 'w', encoding='utf-8') as stream:
+        json.dump(result, stream, ensure_ascii=False, indent=2)
+    overlay = np.zeros_like(small)
+    overlay[:, :, 2] = image_metrics.normalized_edges(painting_edges)
+    overlay[:, :, 1] = image_metrics.normalized_edges(photo_edges)
+    cv2.imwrite(os.path.join(args.out_dir, 'painting_edges.png'), overlay)
+    cv2.imwrite(os.path.join(args.out_dir, 'painting_overlay.png'), cv2.addWeighted(small, 0.5, photo_small, 0.5, 0))
+    print(f'整体平移：横 {shift_x:.2f}、竖 {shift_y:.2f} 像素（上限 {options["max_shift_px"]}）；'
+          f'轮廓和照片的边缘相关 {correlation:.3f}（提示线 {options["min_painting_edge_corr"]}）')
+
+    problems = []
+    if math.hypot(shift_x, shift_y) > options['max_shift_px']:
+        problems.append(f'参考图相对照片整体挪了 ({shift_x:.1f}, {shift_y:.1f}) 像素')
+    if correlation < options['min_painting_edge_corr'] and not args.reviewed:
+        problems.append(f'轮廓和照片的边缘相关 {correlation:.3f} 低于提示线 {options["min_painting_edge_corr"]}：'
+                        f'可能形状或位置改得多，也可能只是装饰画得多；看 {args.out_dir} 里的 painting_edges.png'
+                        '（红是参考图的边缘、绿是照片的），没问题就加 -PaintingReviewed 重跑')
+    report(problems)
+    cv2.imwrite(os.path.join(args.out_dir, 'painting.png'), small)
+
+
+def ply_vertex_count(path):
+    with open(path, 'rb') as stream:
+        for line in stream:
+            text = line.decode('ascii', errors='replace').strip()
+            if text.startswith('element vertex'):
+                return int(text.split()[-1])
+            if text == 'end_header':
+                break
+    raise RuntimeError(f'{path} 的表头里没有 element vertex')
+
+
+def check_stylize(args):
+    import cv2
+
+    from render_views import psnr
+
+    with open(args.config, encoding='utf-8') as stream:
+        options = json.load(stream)['stylize']
+    problems = []
+    styled, daily = ply_vertex_count(args.styled_ply), ply_vertex_count(args.daily_ply)
+    growth = styled / daily
+    print(f'高斯数 {daily} → {styled}（{growth:.3f} 倍，上限 {options["max_gaussian_growth"]}）')
+    if growth > options['max_gaussian_growth']:
+        problems.append(f'高斯数涨到 {growth:.2f} 倍，超过上限 {options["max_gaussian_growth"]}')
+
+    # 参考视角：风格化后和风格化前（日常版）各和参考图比，前者要明显更接近
+    painting = cv2.imread(args.painting)
+    daily_ref, styled_ref = cv2.imread(args.daily_ref), cv2.imread(args.styled_ref)
+    size = (daily_ref.shape[1], daily_ref.shape[0])
+    if (painting.shape[1], painting.shape[0]) != size:
+        painting = cv2.resize(painting, size, interpolation=cv2.INTER_AREA)
+    before, after = psnr(painting, daily_ref), psnr(painting, styled_ref)
+    print(f'参考视角和参考图的 PSNR：风格化前 {before:.2f} dB，风格化后 {after:.2f} dB（至少高 {options["min_ref_gain_db"]} dB）')
+    if after - before < options['min_ref_gain_db']:
+        problems.append(f'参考视角上只比风格化前高 {after - before:.2f} dB')
+
+    # 几何：环视图相机下的深度，日常版有深度（> 0.1 米）的像素上算相对误差
+    daily_depth, styled_depth = np.load(args.daily_depth), np.load(args.styled_depth)
+    errors = []
+    per_view = {}
+    for name in daily_depth.files:
+        if name not in styled_depth.files:
+            problems.append(f'风格化后的深度缺 {name}')
+            continue
+        before_depth = daily_depth[name].astype(np.float32)
+        after_depth = styled_depth[name].astype(np.float32)
+        valid = before_depth > 0.1
+        relative = np.abs(after_depth[valid] - before_depth[valid]) / before_depth[valid]
+        per_view[name] = round(float(np.median(relative)), 5)
+        errors.append(relative)
+    relative = np.concatenate(errors)
+    median, p90 = float(np.median(relative)), float(np.percentile(relative, 90))
+    print(f'深度的相对误差：中位数 {median:.4f}（上限 {options["max_depth_rel_median"]}），'
+          f'90 分位 {p90:.4f}（上限 {options["max_depth_rel_p90"]}）；{len(per_view)} 张')
+    if median > options['max_depth_rel_median'] or p90 > options['max_depth_rel_p90']:
+        problems.append('风格化后的深度和日常版差得多，几何可能变了')
+
+    with open(args.output, 'w', encoding='utf-8') as stream:
+        json.dump({'gaussians': {'daily': daily, 'styled': styled, 'growth': round(growth, 4)},
+                   'ref_psnr_db': {'before': round(before, 3), 'after': round(after, 3)},
+                   'depth_relative_error': {'median': round(median, 5), 'p90': round(p90, 5), 'per_view_median': per_view}},
+                  stream, ensure_ascii=False, indent=2)
+    report(problems)
+
+
 def main():
     parser = argparse.ArgumentParser(description='检查 B311 流程的产物')
     sub = parser.add_subparsers(dest='command', required=True)
@@ -563,6 +748,29 @@ def main():
     ref.add_argument('--config', required=True)
     ref.add_argument('--ref-dir', required=True)
     ref.add_argument('--dataset', required=True)
+    regs_ref = sub.add_parser('regs-ref')
+    regs_ref.add_argument('--config', required=True)
+    regs_ref.add_argument('--ref-dir', required=True)
+    regs_ref.add_argument('--view-dir', required=True)
+    regs_ref.add_argument('--dataset', required=True)
+    regs_ref.add_argument('--checkpoint', required=True)
+    painting = sub.add_parser('painting')
+    painting.add_argument('--config', required=True)
+    painting.add_argument('--painting', required=True)
+    painting.add_argument('--photo', required=True)
+    painting.add_argument('--ref-dir', required=True)
+    painting.add_argument('--out-dir', required=True)
+    painting.add_argument('--reviewed', action='store_true')
+    stylize = sub.add_parser('stylize')
+    stylize.add_argument('--config', required=True)
+    stylize.add_argument('--styled-ply', required=True)
+    stylize.add_argument('--daily-ply', required=True)
+    stylize.add_argument('--painting', required=True)
+    stylize.add_argument('--daily-ref', required=True)
+    stylize.add_argument('--styled-ref', required=True)
+    stylize.add_argument('--daily-depth', required=True)
+    stylize.add_argument('--styled-depth', required=True)
+    stylize.add_argument('--output', required=True)
     args = parser.parse_args()
     if args.command == 'frames':
         check_frames(args)
@@ -584,6 +792,12 @@ def main():
         check_review(args)
     elif args.command == 'ref':
         check_ref(args)
+    elif args.command == 'regs-ref':
+        check_regs_ref(args)
+    elif args.command == 'painting':
+        check_painting(args)
+    elif args.command == 'stylize':
+        check_stylize(args)
     else:
         check_dataset(args)
     print('CHECK_B311_OK')
