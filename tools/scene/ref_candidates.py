@@ -5,7 +5,9 @@
 可读：清晰度在同一段的前一半；过曝、死黑的像素少；低纹理（白墙、天花板）的面积不大；不朝天花板仰拍。
 从覆盖最多的帧往下看，可读、并且和已选的帧位置或朝向不太近的，留下前几张。
 
-用法：python ref_candidates.py --config b311.json --frames-dir <帧目录> --dataset <数据集> --out-dir <候选目录>
+用法：python ref_candidates.py --config b311.json --frames-dir <帧目录> --dataset <数据集> --out-dir <候选目录> [--complement <帧名>]
+给了 --complement（已选定的参考视角）时挑"补另一侧"的：覆盖面积只数那一帧没覆盖到的地面格子，
+朝向和那一帧差得不到 candidates.min_complement_turn_deg 的不要。
 写 candidate_<名次>_<帧名>.jpg、candidates.jpg（拼图）、candidates.csv（看过的帧和没选上的原因）；结束打印 REF_CANDIDATES_DONE
 """
 
@@ -27,7 +29,16 @@ FIELDS = ['rank', 'file', 'segment', 'coverage_m2', 'depth_span_m', 'pitch_up_de
           'clipped_fraction', 'low_texture_fraction', 'picked', 'reason']
 
 
-def score_images(images, points, cell):
+def seen_cells(image, xyz, cell):
+    ids = image.point3d_ids[image.point3d_ids >= 0]
+    seen = np.array([xyz[point_id] for point_id in ids if point_id in xyz])
+    if seen.size == 0:
+        return set()
+    return {(int(x), int(z)) for x, z in np.floor(seen[:, [0, 2]] / cell)}
+
+
+def score_images(images, points, cell, exclude=frozenset()):
+    # exclude：已经被别的参考视角覆盖的地面格子，不算进覆盖面积
     xyz = {point_id: point.xyz for point_id, point in points.items()}
     scores = []
     for image in images.values():
@@ -38,7 +49,7 @@ def score_images(images, points, cell):
         rotation = colmap_model.qvec_to_rotmat(image.qvec)
         depths = (seen @ rotation.T + image.tvec)[:, 2]
         # 世界坐标里 x 右、y 下、z 前：地面是 x、z 平面
-        cells = {(int(x), int(z)) for x, z in np.floor(seen[:, [0, 2]] / cell)}
+        cells = {(int(x), int(z)) for x, z in np.floor(seen[:, [0, 2]] / cell)} - exclude
         forward = rotation[2]
         scores.append({'file': image.name, 'coverage_m2': len(cells) * cell * cell,
                        'depth_span_m': float(np.percentile(depths, 90) - np.percentile(depths, 10)),
@@ -82,6 +93,7 @@ def main():
     parser.add_argument('--frames-dir', required=True)
     parser.add_argument('--dataset', required=True)
     parser.add_argument('--out-dir', required=True)
+    parser.add_argument('--complement', help='已选定的参考视角的帧名：挑补它另一侧的候选')
     args = parser.parse_args()
     with open(args.config, encoding='utf-8') as stream:
         options = json.load(stream)['candidates']
@@ -93,7 +105,16 @@ def main():
     segment_median = {segment: float(np.median(values)) for segment, values in by_segment.items()}
 
     _, images, points = colmap_model.read_model(os.path.join(args.dataset, 'alignment', 'model_text'))
-    scores = score_images(images, points, options['cell_m'])
+    exclude, chosen_forward = frozenset(), None
+    if args.complement:
+        chosen = [image for image in images.values() if image.name == args.complement]
+        if len(chosen) != 1:
+            raise RuntimeError(f'模型里没有 {args.complement}')
+        xyz = {point_id: point.xyz for point_id, point in points.items()}
+        exclude = frozenset(seen_cells(chosen[0], xyz, options['cell_m']))
+        chosen_forward = colmap_model.qvec_to_rotmat(chosen[0].qvec)[2]
+        print(f'补 {args.complement} 的另一侧：它覆盖 {len(exclude) * options["cell_m"] ** 2:.1f} 平方米，不算进别的帧')
+    scores = score_images(images, points, options['cell_m'], exclude)
     picked, considered = [], []
     # 前 top_n 名里选够就停；不够时往后多看 extend_n 名
     for rank, score in enumerate(scores, start=1):
@@ -113,6 +134,8 @@ def main():
             reason = f'仰拍 {score["pitch_up_deg"]:.0f} 度'
         elif too_close(score, picked, options['min_separation_m'], options['min_separation_deg']):
             reason = '和已选的一张太近'
+        elif chosen_forward is not None and math.degrees(math.acos(np.clip(score['forward'] @ chosen_forward, -1, 1))) < options['min_complement_turn_deg']:
+            reason = '朝向和已定的参考视角太近'
         if not reason:
             picked.append(score)
         considered.append({'rank': rank, 'file': score['file'], 'segment': row['segment'],

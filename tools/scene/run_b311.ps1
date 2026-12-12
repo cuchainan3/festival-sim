@@ -16,6 +16,7 @@
 # -Festival：Christmas、Halloween、SpringFestival，试跑用 smoke；-Iterations：不是 b311.json 的值时算试跑，目录名后加 _it<N>
 # 对照实验用：-DensifyUntil 改加密截止（目录名加 _du<N>）；-TrainDataset 换训练用的数据集（data\b311 下带 sparse\0 的目录，图片仍读 images_2）；-RunTag 给目录名加后缀
 # -PaintingReviewed：参考图的轮廓和照片差得多、你看过叠图同意用时加
+# -View 2：第二个参考视角（补第一张没看到的那一侧）：candidates 挑它的候选到 data\refs\b311\candidates2
 # -Force：输出已存在时删掉重跑；-Mapper：建模用全局（默认）还是增量；-ReuseMatches：sfm 沿用已有的特征和配对，只重新筛对和建模
 param(
     [Parameter(Mandatory)][ValidateSet('frames', 'sfm', 'refine', 'align', 'candidates', '3dgs-all', 'prune', '3dgs', 'review', 'ref', 'stylize', 'styled-review')][string]$Step,
@@ -27,6 +28,7 @@ param(
     [int]$DensifyUntil = 0,
     [string]$TrainDataset = '',
     [string]$RunTag = '',
+    [ValidateSet('1', '2')][string]$View = '1',
     [switch]$PaintingReviewed,
     [switch]$Force
 )
@@ -406,11 +408,16 @@ function Invoke-Align {
 
 function Invoke-Candidates {
     Assert-Exists -Paths @((Join-Path $AlignmentDir 'model_text'), (Join-Path $DatasetDir 'images')) -Hint '；先跑 -Step align'
-    Invoke-SceneStep -Script $ScriptName -Step 'candidates' -Action {
-        $out = New-StepOutput -Path (Join-Path $RefRoot 'b311\candidates') -Root $RefRoot -Replace
-        Invoke-Native -FilePath $ScenePython -LogPath (Join-Path $SceneLogsDir 'run_b311-candidates.log') -ArgumentList @(
-            (Join-Path $PSScriptRoot 'ref_candidates.py'), '--config', $Config, '--frames-dir', $FramesDir,
+    # 第二个参考视角的候选补第一个没覆盖到的那一侧
+    $suffix = if ($View -eq '2') { '2' } else { '' }
+    Invoke-SceneStep -Script $ScriptName -Step "candidates$suffix" -Action {
+        $out = New-StepOutput -Path (Join-Path $RefRoot "b311\candidates$suffix") -Root $RefRoot -Replace
+        $arguments = @((Join-Path $PSScriptRoot 'ref_candidates.py'), '--config', $Config, '--frames-dir', $FramesDir,
             '--dataset', $DatasetDir, '--out-dir', $out)
+        if ($View -eq '2') {
+            $arguments += @('--complement', [string]$B311.reference.frame)
+        }
+        Invoke-Native -FilePath $ScenePython -LogPath (Join-Path $SceneLogsDir "run_b311-candidates$suffix.log") -ArgumentList $arguments
         $out
     }
 }
