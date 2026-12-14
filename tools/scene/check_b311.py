@@ -26,7 +26,7 @@
         逐帧 PSNR 的平均不低于 train.min_mean_view_psnr
     python check_b311.py review --config b311.json --review-dir <复核目录> --dataset <数据集>
         环视图张数齐、尺寸和训练图一样、每张近黑的像素不超过 max_dark_fraction（相机落到墙外或地下时会大片空白），总览在
-    python check_b311.py ref --config b311.json --ref-dir <参考视角目录> --dataset <数据集>
+    python check_b311.py ref --config b311.json --ref-dir <参考视角目录> --dataset <数据集> [--frame <帧名>]
         四个文件齐、帧是 reference.frame 那张；原图和数据集里的一样，渲染图和 images_2 同尺寸，
         两者的边缘相关不低于 min_edge_corr，且和 ref_camera.json 里记的相符
     python check_b311.py regs-ref --config b311.json --ref-dir <regs_ref> --view-dir <refs\\b311\\view> --dataset <数据集>
@@ -505,9 +505,10 @@ def check_ref(args):
     with open(os.path.join(args.ref_dir, 'ref_camera.json'), encoding='utf-8') as stream:
         info = json.load(stream)
     frame = info['frame']
+    expected = args.frame or options['frame']
     problems = []
-    if frame != options['frame']:
-        problems.append(f'导出的是 {frame}，b311.json 里填的是 {options["frame"]}')
+    if frame != expected:
+        problems.append(f'导出的是 {frame}，要的是 {expected}')
     if not filecmp.cmp(os.path.join(args.ref_dir, 'ref_photo.jpg'), os.path.join(args.dataset, 'images', frame), shallow=False):
         problems.append('ref_photo.jpg 和数据集里的原图不一样')
     half = cv2.imread(os.path.join(args.dataset, 'images_2', frame))
@@ -757,6 +758,7 @@ def main():
     ref.add_argument('--config', required=True)
     ref.add_argument('--ref-dir', required=True)
     ref.add_argument('--dataset', required=True)
+    ref.add_argument('--frame', help='参考视角的帧名（默认 b311.json 的 reference.frame；第二个参考视角给 reference.frame2）')
     regs_ref = sub.add_parser('regs-ref')
     regs_ref.add_argument('--config', required=True)
     regs_ref.add_argument('--ref-dir', required=True)

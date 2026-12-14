@@ -16,7 +16,7 @@
 # -Festival：Christmas、Halloween、SpringFestival，试跑用 smoke；-Iterations：不是 b311.json 的值时算试跑，目录名后加 _it<N>
 # 对照实验用：-DensifyUntil 改加密截止（目录名加 _du<N>）；-TrainDataset 换训练用的数据集（data\b311 下带 sparse\0 的目录，图片仍读 images_2）；-RunTag 给目录名加后缀
 # -PaintingReviewed：参考图的轮廓和照片差得多、你看过叠图同意用时加
-# -View 2：第二个参考视角（补第一张没看到的那一侧）：candidates 挑它的候选到 data\refs\b311\candidates2
+# -View 2：第二个参考视角（补第一张没看到的那一侧）：candidates 挑它的候选到 data\refs\b311\candidates2，ref 按 reference.frame2 导出到 data\refs\b311\view2
 # -Force：输出已存在时删掉重跑；-Mapper：建模用全局（默认）还是增量；-ReuseMatches：sfm 沿用已有的特征和配对，只重新筛对和建模
 param(
     [Parameter(Mandatory)][ValidateSet('frames', 'sfm', 'refine', 'align', 'candidates', '3dgs-all', 'prune', '3dgs', 'review', 'ref', 'stylize', 'styled-review')][string]$Step,
@@ -539,18 +539,26 @@ function Invoke-Review {
 }
 
 function Invoke-Reference {
-    $frame = [string]$B311.reference.frame
-    if (-not $frame) {
-        throw '先在 b311.json 的 reference.frame 填挑中的帧（例如 0652_00229.jpg）'
+    # 第一个参考视角导出到 view，第二个（-View 2，补另一侧）导出到 view2
+    if ($View -eq '2') {
+        $frame = [string]$B311.reference.frame2
+        $key, $folder = 'reference.frame2', 'view2'
     }
-    $out = New-StepOutput -Path (Join-Path $RefRoot 'b311\view') -Root $RefRoot -Force:$Force
-    Invoke-SceneStep -Script $ScriptName -Step 'ref-export' -Action {
-        Invoke-RenderViews -Name 'ref' -Command 'ref' -Arguments @('--frame', $frame, '--out-dir', $out)
+    else {
+        $frame = [string]$B311.reference.frame
+        $key, $folder = 'reference.frame', 'view'
+    }
+    if (-not $frame) {
+        throw "先在 b311.json 的 $key 填挑中的帧（例如 0652_00229.jpg）"
+    }
+    $out = New-StepOutput -Path (Join-Path $RefRoot "b311\$folder") -Root $RefRoot -Force:$Force
+    Invoke-SceneStep -Script $ScriptName -Step "ref-export-$folder" -Action {
+        Invoke-RenderViews -Name "ref-$folder" -Command 'ref' -Arguments @('--frame', $frame, '--out-dir', $out)
         $frame
     }
-    Invoke-SceneStep -Script $ScriptName -Step 'ref-check' -Action {
+    Invoke-SceneStep -Script $ScriptName -Step "ref-check-$folder" -Action {
         Invoke-Native -FilePath $ScenePython -ArgumentList @(
-            (Join-Path $PSScriptRoot 'check_b311.py'), 'ref', '--config', $Config, '--ref-dir', $out, '--dataset', $DatasetDir)
+            (Join-Path $PSScriptRoot 'check_b311.py'), 'ref', '--config', $Config, '--ref-dir', $out, '--dataset', $DatasetDir, '--frame', $frame)
         $out
     }
 }
