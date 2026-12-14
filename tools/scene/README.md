@@ -113,6 +113,7 @@
 9. 环视图：`run_b311.ps1 -Step review`，输出在 `review\b311\`，一两分钟。站在记号上方 1.6 米，每 45 度、俯仰 −20、0、20 度各一张，共 24 张；`ring_overview.jpg` 是总览（每行一个俯仰，从左到右朝向 0～315 度，0 度朝 +Z）。
 
 10. 参考视角导出：先在 `b311.json` 的 `reference.frame` 填挑中的帧（例如 `0652_00229.jpg`），再 `run_b311.ps1 -Step ref`，输出在 `data\refs\b311\view\`：`ref_photo.jpg`（去畸变的原图，给画参考图的同学照着画）、`ref_render.png`（同一相机的渲染图）、`ref_camera.json`（相机参数，含 Unity 坐标里的位置和朝向）、`ref_check.png`（原图的边缘红、渲染图的绿，重合处发黄）。渲染图和原图的边缘相关低于 0.5 判失败。
+    - 第二个参考视角（补第一张没看到的那一侧）：`b311.json` 的 `reference.frame2` 填帧名，`run_b311.ps1 -Step ref -View 2` 导出到 `data\refs\b311\view2\`，文件和检查同上。
 
 11. 节日风格化（`docs/plans/scene/stylization/`）：
     - 把组员的参考图放进 `data\refs\b311\<节日小写>\`（`christmas`、`halloween`、`springfestival`），目录里只放这一张 png 或 jpg，原图不会被改。
