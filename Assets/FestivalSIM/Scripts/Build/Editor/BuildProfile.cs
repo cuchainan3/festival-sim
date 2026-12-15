@@ -13,6 +13,7 @@ namespace FestivalSIM.Build.EditorTools
         const string VrTestHandbook = "docs/manuals/vr_test_handbook.md";
         const string SplatViewerHandbook = "docs/manuals/splat_viewer_handbook.md";
         const string B311ViewerHandbook = "docs/manuals/b311_viewer_handbook.md";
+        const string B311ChristmasViewerHandbook = "docs/manuals/b311_christmas_viewer_handbook.md";
 
         /// <summary>
         /// 头显的渲染方式：一遍画两只眼（全工程的设置），或左右眼各画一遍（只在打对照包时临时切换）
@@ -88,6 +89,26 @@ namespace FestivalSIM.Build.EditorTools
             new[] { "Assets/FestivalSIM/Scenes/Dev/B311Viewer.unity" },
             BuildOptions.None,
             B311ViewerHandbook);
+
+        /// <summary>
+        /// 圣诞版 B311 教室的查看包：只含 B311ViewerSceneBuilder 生成的圣诞版查看场景，其余同 B311Viewer
+        /// 打包前要把 GaussianSplats/B311Christmas/ 导入好
+        /// </summary>
+        public static readonly BuildProfile B311ChristmasViewer = new BuildProfile(
+            "B311ChristmasViewer",
+            new[] { "Assets/FestivalSIM/Scenes/Dev/B311Viewer_Christmas.unity" },
+            BuildOptions.None,
+            B311ChristmasViewerHandbook);
+
+        /// <summary>
+        /// 和 B311ChristmasViewer 只差渲染方式：左右眼各画一遍，在整间教室上对照闪烁
+        /// </summary>
+        public static readonly BuildProfile B311ChristmasViewerMultipass = new BuildProfile(
+            "B311ChristmasViewer-multipass",
+            new[] { "Assets/FestivalSIM/Scenes/Dev/B311Viewer_Christmas.unity" },
+            BuildOptions.None,
+            B311ChristmasViewerHandbook,
+            stereoMode: StereoMode.MultiPass);
 
         public BuildProfile(
             string name,

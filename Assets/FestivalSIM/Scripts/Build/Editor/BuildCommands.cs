@@ -61,6 +61,22 @@ namespace FestivalSIM.Build.EditorTools
         }
 
         /// <summary>
+        /// 批处理入口：-executeMethod FestivalSIM.Build.EditorTools.BuildCommands.BuildB311ChristmasViewer
+        /// </summary>
+        public static void BuildB311ChristmasViewer()
+        {
+            RunBatch(BuildProfile.B311ChristmasViewer);
+        }
+
+        /// <summary>
+        /// 批处理入口：-executeMethod FestivalSIM.Build.EditorTools.BuildCommands.BuildB311ChristmasViewerMultipass
+        /// </summary>
+        public static void BuildB311ChristmasViewerMultipass()
+        {
+            RunBatch(BuildProfile.B311ChristmasViewerMultipass);
+        }
+
+        /// <summary>
         /// 按打包配置打包；场景或手册不在、OpenXR 或渲染设置不对、打包失败时返回 false，原因写进日志
         /// 打包配置要的渲染方式和全工程不同时，临时切换，打完不论成败都改回并核对
         /// </summary>

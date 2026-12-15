@@ -30,15 +30,13 @@ namespace FestivalSIM.Tests.EditMode
         [Test]
         public void MultipassViewer_DiffersFromViewerOnlyInStereoMode()
         {
-            BuildProfile viewer = BuildProfile.SplatViewer;
-            BuildProfile multipass = BuildProfile.SplatViewerMultipass;
+            AssertDiffersOnlyInStereoMode(BuildProfile.SplatViewer, BuildProfile.SplatViewerMultipass);
+        }
 
-            Assert.That(viewer.Stereo, Is.EqualTo(BuildProfile.StereoMode.SinglePassInstanced));
-            Assert.That(multipass.Stereo, Is.EqualTo(BuildProfile.StereoMode.MultiPass));
-            Assert.That(multipass.Scenes, Is.EqualTo(viewer.Scenes));
-            Assert.That(multipass.HandbookPath, Is.EqualTo(viewer.HandbookPath));
-            Assert.That(multipass.Options, Is.EqualTo(viewer.Options));
-            Assert.That(multipass.Name, Is.Not.EqualTo(viewer.Name));
+        [Test]
+        public void MultipassChristmasViewer_DiffersFromChristmasViewerOnlyInStereoMode()
+        {
+            AssertDiffersOnlyInStereoMode(BuildProfile.B311ChristmasViewer, BuildProfile.B311ChristmasViewerMultipass);
         }
 
         [Test]
@@ -47,6 +45,16 @@ namespace FestivalSIM.Tests.EditMode
             Assert.That(BuildProfile.TemplateDemo.Stereo, Is.EqualTo(BuildProfile.StereoMode.SinglePassInstanced));
             Assert.That(BuildProfile.GestureRecorder.Stereo, Is.EqualTo(BuildProfile.StereoMode.SinglePassInstanced));
             Assert.That(BuildProfile.B311Viewer.Stereo, Is.EqualTo(BuildProfile.StereoMode.SinglePassInstanced));
+        }
+
+        static void AssertDiffersOnlyInStereoMode(BuildProfile viewer, BuildProfile multipass)
+        {
+            Assert.That(viewer.Stereo, Is.EqualTo(BuildProfile.StereoMode.SinglePassInstanced));
+            Assert.That(multipass.Stereo, Is.EqualTo(BuildProfile.StereoMode.MultiPass));
+            Assert.That(multipass.Scenes, Is.EqualTo(viewer.Scenes));
+            Assert.That(multipass.HandbookPath, Is.EqualTo(viewer.HandbookPath));
+            Assert.That(multipass.Options, Is.EqualTo(viewer.Options));
+            Assert.That(multipass.Name, Is.Not.EqualTo(viewer.Name));
         }
 
         static string FindContent(IReadOnlyList<KeyValuePair<string, string>> files, string name)
