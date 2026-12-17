@@ -56,19 +56,18 @@ namespace FestivalSIM.Tests.EditMode
             ParticleSystem front = AssetDatabase.LoadAssetAtPath<ParticleSystem>(SpreadEffectAssets.FrontPrefabPath);
             Assert.That(front, Is.Not.Null, "先运行 ClassroomSceneTools.BuildMainBatch 生成默认光点");
             AudioClip clip = AudioClip.Create("Test Start", 441, 1, 44100, false);
-            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            Scene scene = EditorSceneManager.OpenScene(FestivalSceneCreator.ScenePathFor(Festival), OpenSceneMode.Additive);
             try
             {
-                GameObject root = new GameObject(Festival);
-                SceneManager.MoveGameObjectToScene(root, scene);
-                Assert.That(ClassroomInstaller.Install(root.transform, Festival), Is.True);
-                FestivalClassroom first = root.GetComponentInChildren<FestivalClassroom>();
+                Transform root = ClassroomInstaller.FindFestivalRoot(scene);
+                FestivalClassroom first = root.GetComponentInChildren<FestivalClassroom>(true);
                 first.FrontEffect = front;
                 first.StartClip = clip;
 
-                Assert.That(ClassroomInstaller.Install(root.transform, Festival), Is.True);
+                Assert.That(ClassroomInstaller.Install(root, Festival), Is.True);
 
-                FestivalClassroom second = root.GetComponentInChildren<FestivalClassroom>();
+                FestivalClassroom second = root.GetComponentInChildren<FestivalClassroom>(true);
+                Assert.That(second, Is.Not.SameAs(first), "教室物体重建了");
                 Assert.That(second.FrontEffect, Is.EqualTo(front), "重放教室保留本节日的光点");
                 Assert.That(second.StartClip, Is.EqualTo(clip), "重放教室保留本节日的起头声音");
             }
