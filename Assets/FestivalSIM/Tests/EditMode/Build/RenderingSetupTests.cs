@@ -17,6 +17,7 @@ namespace FestivalSIM.Tests.EditMode
                 ColorSpace = ColorSpace.Gamma,
                 GsplatFeatureTypeFound = true,
                 GsplatSettingsExists = true,
+                GsplatMaxRenderOrder = RenderingSetup.RequiredGsplatRenderOrders,
                 Pipelines = new List<RenderingSetup.PipelineInfo>
                 {
                     new RenderingSetup.PipelineInfo { Path = "Quality.asset", MsaaSampleCount = 4 },
@@ -79,6 +80,18 @@ namespace FestivalSIM.Tests.EditMode
             snapshot.GsplatSettingsExists = false;
 
             Assert.That(RenderingSetup.FindProblems(snapshot), Has.Count.EqualTo(2));
+        }
+
+        [Test]
+        public void FindProblems_TooFewGsplatRenderOrders_Reported()
+        {
+            RenderingSetup.Snapshot snapshot = Good();
+            snapshot.GsplatMaxRenderOrder = 1;
+
+            List<string> problems = RenderingSetup.FindProblems(snapshot);
+
+            Assert.That(problems.Count, Is.EqualTo(1));
+            Assert.That(problems[0], Does.Contain("绘制先后"));
         }
 
         [Test]

@@ -67,6 +67,30 @@ namespace FestivalSIM.Flow.EditorTools
             Debug.Log("[MainSceneBuilder] 已生成 " + ScenePath);
         }
 
+        /// <summary>
+        /// 把切换的过渡接到主场景的 FestivalFlow 上：过渡组件和超时秒数（应大于过渡最长的用时）
+        /// </summary>
+        public static void ConnectTransition(Scene scene, SwitchTransition transition, float timeoutSeconds)
+        {
+            FestivalFlow flow = null;
+            foreach (GameObject root in scene.GetRootGameObjects())
+            {
+                flow = root.GetComponentInChildren<FestivalFlow>(true);
+                if (flow != null)
+                {
+                    break;
+                }
+            }
+
+            if (flow == null)
+            {
+                throw new InvalidOperationException("主场景里没有 FestivalFlow");
+            }
+
+            SceneBuildUtility.SetReference(flow, "_transition", transition);
+            SceneBuildUtility.SetFloat(flow, "_transitionTimeout", timeoutSeconds);
+        }
+
         // 全程空手：XRInputModalityManager 找到手柄就把手关掉，所以连同两个手柄物体一起去掉，手的物体常开
         static void KeepHandsOnly(XROrigin origin)
         {

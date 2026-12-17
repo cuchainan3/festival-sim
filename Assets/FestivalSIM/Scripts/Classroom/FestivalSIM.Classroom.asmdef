@@ -2,6 +2,7 @@
     "name": "FestivalSIM.Classroom",
     "rootNamespace": "FestivalSIM.Classroom",
     "references": [
+        "FestivalSIM.Flow",
         "Gsplat"
     ],
     "includePlatforms": [],

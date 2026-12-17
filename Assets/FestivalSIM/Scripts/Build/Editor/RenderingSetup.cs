@@ -26,6 +26,13 @@ namespace FestivalSIM.Build.EditorTools
         /// </summary>
         public const string GsplatSettingsTypeName = "Gsplat.GsplatSettings, Gsplat";
 
+        /// <summary>
+        /// 3DGS 插件分几档绘制先后（GsplatSettings.MaxRenderOrder）：节日切换的过渡要旧教室、波前粒子、新教室三档
+        /// </summary>
+        public const int RequiredGsplatRenderOrders = 3;
+
+        const string GsplatRenderOrderField = "MaxRenderOrder";
+
         public const ColorSpace RequiredColorSpace = ColorSpace.Gamma;
         public static readonly GraphicsDeviceType[] RequiredWindowsGraphicsApis = { GraphicsDeviceType.Direct3D12 };
 
@@ -62,6 +69,7 @@ namespace FestivalSIM.Build.EditorTools
             public ColorSpace ColorSpace;
             public bool GsplatFeatureTypeFound;
             public bool GsplatSettingsExists;
+            public int GsplatMaxRenderOrder;
             public List<PipelineInfo> Pipelines = new List<PipelineInfo>();
             public List<RendererInfo> Renderers = new List<RendererInfo>();
         }
@@ -79,6 +87,7 @@ namespace FestivalSIM.Build.EditorTools
                 ColorSpace = PlayerSettings.colorSpace,
                 GsplatFeatureTypeFound = featureType != null,
                 GsplatSettingsExists = GsplatSettingsExists(),
+                GsplatMaxRenderOrder = ReadGsplatRenderOrders(),
             };
 
             foreach (UniversalRenderPipelineAsset pipeline in ProjectPipelines())
@@ -132,6 +141,11 @@ namespace FestivalSIM.Build.EditorTools
             {
                 problems.Add("3DGS 插件的设置资产 GsplatSettings 不在；运行 RenderingSetup.ApplyBatch 让插件建出来");
             }
+            else if (snapshot.GsplatMaxRenderOrder < RequiredGsplatRenderOrders)
+            {
+                problems.Add("3DGS 插件的绘制先后只有 " + snapshot.GsplatMaxRenderOrder + " 档，节日切换的过渡要 "
+                    + RequiredGsplatRenderOrders + " 档（旧教室、波前粒子、新教室）；运行 RenderingSetup.ApplyBatch");
+            }
 
             if (snapshot.Pipelines.Count == 0)
             {
@@ -171,7 +185,7 @@ namespace FestivalSIM.Build.EditorTools
         }
 
         /// <summary>
-        /// 把渲染设置改到合格：Windows 只用 D3D12、Gamma、每个渲染器补上 3DGS 渲染功能、让插件建出设置资产；可以重复执行
+        /// 把渲染设置改到合格：Windows 只用 D3D12、Gamma、每个渲染器补上 3DGS 渲染功能、让插件建出设置资产并开到 3 档绘制先后；可以重复执行
         /// </summary>
         public static void Apply()
         {
@@ -194,6 +208,7 @@ namespace FestivalSIM.Build.EditorTools
             }
 
             CreateGsplatSettings();
+            RaiseGsplatRenderOrders();
             AssetDatabase.SaveAssets();
         }
 
@@ -342,6 +357,47 @@ namespace FestivalSIM.Build.EditorTools
             {
                 throw new InvalidOperationException("没能让 3DGS 插件建出设置资产 " + GsplatSettingsTypeName);
             }
+        }
+
+        // 设置资产按类型名找、按字段名读写，Build 不引用插件的程序集
+        static int ReadGsplatRenderOrders()
+        {
+            SerializedObject settings = LoadGsplatSettings();
+            if (settings == null)
+            {
+                return 0;
+            }
+
+            return (int)settings.FindProperty(GsplatRenderOrderField).longValue;
+        }
+
+        static void RaiseGsplatRenderOrders()
+        {
+            SerializedObject settings = LoadGsplatSettings();
+            if (settings == null)
+            {
+                throw new InvalidOperationException("找不到 3DGS 插件的设置资产");
+            }
+
+            SerializedProperty orders = settings.FindProperty(GsplatRenderOrderField);
+            if (orders.longValue < RequiredGsplatRenderOrders)
+            {
+                orders.longValue = RequiredGsplatRenderOrders;
+                settings.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(settings.targetObject);
+            }
+        }
+
+        static SerializedObject LoadGsplatSettings()
+        {
+            string[] guids = AssetDatabase.FindAssets("t:GsplatSettings");
+            if (guids.Length == 0)
+            {
+                return null;
+            }
+
+            Object asset = AssetDatabase.LoadAssetAtPath<Object>(AssetDatabase.GUIDToAssetPath(guids[0]));
+            return asset != null ? new SerializedObject(asset) : null;
         }
 
         static bool GsplatSettingsExists()

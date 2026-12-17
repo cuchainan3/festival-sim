@@ -12,7 +12,12 @@ namespace FestivalSIM.Classroom
     [RequireComponent(typeof(GsplatRenderer))]
     public sealed class FestivalClassroom : MonoBehaviour
     {
+        // "切掉全部"：只留远处一个极小的球里，教室里一个高斯都不在里面
+        static readonly Vector3 HideCenter = new Vector3(0f, -10000f, 0f);
+        const float HideRadius = 0.001f;
+
         GsplatRenderer _renderer;
+        GsplatCutout _hideAll;
 
         /// <summary>
         /// 画教室的渲染物体（同一物体上的 GsplatRenderer）
@@ -45,6 +50,58 @@ namespace FestivalSIM.Classroom
 
                 return renderer.GsplatAsset;
             }
+        }
+
+        /// <summary>
+        /// 资产的显存已经传完（传完才画，没传完时看不到这份教室）
+        /// </summary>
+        public bool IsUploaded
+        {
+            get
+            {
+                GsplatAsset asset = Asset;
+                return asset != null && Renderer.isActiveAndEnabled && Renderer.SplatCount >= asset.SplatCount;
+            }
+        }
+
+        /// <summary>
+        /// 整份藏起来（过渡开始前新节日的教室先藏）；藏的时候不排序、不画
+        /// </summary>
+        public void Hide()
+        {
+            if (_hideAll == null)
+            {
+                GameObject hideObject = new GameObject("Hide All");
+                hideObject.transform.SetParent(transform, false);
+                hideObject.transform.position = HideCenter;
+                hideObject.transform.localScale = Vector3.one * HideRadius;
+                _hideAll = hideObject.AddComponent<GsplatCutout>();
+                _hideAll.m_Type = GsplatCutout.Type.Ellipsoid;
+                _hideAll.m_Target = GsplatCutout.Target.Specific;
+                _hideAll.m_SpecifcRenderer = Renderer;
+                _hideAll.m_Invert = false;
+            }
+
+            _hideAll.gameObject.SetActive(true);
+        }
+
+        /// <summary>
+        /// 撤掉 Hide
+        /// </summary>
+        public void Show()
+        {
+            if (_hideAll != null)
+            {
+                _hideAll.gameObject.SetActive(false);
+            }
+        }
+
+        /// <summary>
+        /// 绘制先后：插件按它分渲染队列（3000 + 它），数大的后画；过渡时新教室比旧教室大
+        /// </summary>
+        public void SetDrawOrder(uint order)
+        {
+            Renderer.RenderOrder = order;
         }
 
         // 在渲染物体第一次 Update（绑资产、开始上传）之前定好设置，Inspector 里改过的也拉回来

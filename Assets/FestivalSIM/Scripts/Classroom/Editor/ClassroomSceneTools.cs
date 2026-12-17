@@ -77,11 +77,15 @@ namespace FestivalSIM.Classroom.EditorTools
             SceneBuildUtility.RunBatch(CreateFestivalScenes);
         }
 
-        // 3DGS 和 ReGS 都在黑色背景上训练，教室的缝隙、窗外露出的也用黑色
+        // 3DGS 和 ReGS 都在黑色背景上训练，教室的缝隙、窗外露出的也用黑色；切换时从手掌扩散的过渡接到 FestivalFlow 上
         static void BuildMainScene()
         {
             Scene scene = MainSceneBuilder.CreateScene();
             SplatSceneUtility.UseBlackBackground(FindCamera(scene));
+            GameObject spreadObject = new GameObject("Classroom Spread");
+            SceneManager.MoveGameObjectToScene(spreadObject, scene);
+            ClassroomSpread spread = spreadObject.AddComponent<ClassroomSpread>();
+            MainSceneBuilder.ConnectTransition(scene, spread, spread.TimeoutSeconds);
             MainSceneBuilder.Save(scene);
         }
 

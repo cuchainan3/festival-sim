@@ -50,6 +50,19 @@ namespace FestivalSIM.Flow.EditorTools
         /// <summary>
         /// 按"类型全名, 程序集名"找节日模块里的类型（Flow.EditorTools 不引用节日的程序集）；找不到时抛异常，多半是那边的脚本还没编译好
         /// </summary>
+        public static void SetFloat(UnityEngine.Object owner, string field, float value)
+        {
+            SerializedObject serialized = new SerializedObject(owner);
+            SerializedProperty property = serialized.FindProperty(field);
+            if (property == null)
+            {
+                throw new InvalidOperationException(owner.GetType().Name + " 上没有字段 " + field);
+            }
+
+            property.floatValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         public static Type FindFestivalType(string typeName)
         {
             Type type = Type.GetType(typeName);

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using FestivalSIM.Classroom;
 using FestivalSIM.Flow;
 using FestivalSIM.Flow.EditorTools;
 using FestivalSIM.Interaction;
@@ -48,6 +49,16 @@ namespace FestivalSIM.Tests.EditMode
         List<T> Find<T>() where T : Component
         {
             return _scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<T>(true)).ToList();
+        }
+
+        [Test]
+        public void Transition_IsConnected()
+        {
+            FestivalFlow flow = Find<FestivalFlow>().Single();
+            ClassroomSpread spread = Find<ClassroomSpread>().Single();
+            SerializedObject serialized = new SerializedObject(flow);
+            Assert.That(serialized.FindProperty("_transition").objectReferenceValue, Is.EqualTo(spread), "切换的过渡接到主场景的 ClassroomSpread");
+            Assert.That(serialized.FindProperty("_transitionTimeout").floatValue, Is.EqualTo(spread.TimeoutSeconds), "超时由过渡的设置推出来");
         }
 
         [Test]
