@@ -261,7 +261,7 @@ namespace FestivalSIM.Tests.EditMode
 
             FlowStep loaded = session.OnLoaded(1, 1);
 
-            Assert.That(Kinds(loaded), Does.Not.Contain(FlowCommandKind.PlayTransition), "启动时不播过渡");
+            Assert.That(Kinds(loaded), Has.No.Member(FlowCommandKind.PlayTransition), "启动时不播过渡");
             Assert.That(session.State, Is.EqualTo(FlowState.Idle));
         }
 
