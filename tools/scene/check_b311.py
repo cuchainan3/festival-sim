@@ -635,8 +635,19 @@ def check_painting(args):
     if math.hypot(shift_x, shift_y) > options['max_shift_px']:
         problems.append(f'参考图相对照片整体挪了 ({shift_x:.1f}, {shift_y:.1f}) 像素')
     if worst and math.hypot(worst[2], worst[3]) > options['max_tile_shift_px']:
-        problems.append(f'第 {worst[0] + 1} 行第 {worst[1] + 1} 块挪了 ({worst[2]:.1f}, {worst[3]:.1f}) 像素'
-                        f'（上限 {options["max_tile_shift_px"]}，{len(counted)} 块参与）')
+        # 那一块的边缘叠图放大两倍（红是参考图、绿是照片）：画上新加的纹理、重画的电线也会把分块平移带偏，看了才知道是不是真挪了
+        # 分块和 image_metrics.tile_shifts 的默认分法一样（3 行 4 列）
+        tile_h, tile_w = overlay.shape[0] // 3, overlay.shape[1] // 4
+        y0, x0 = worst[0] * tile_h, worst[1] * tile_w
+        tile_name = f'painting_tile_{worst[0] + 1}_{worst[1] + 1}.png'
+        cv2.imwrite(os.path.join(args.out_dir, tile_name), cv2.resize(
+            overlay[y0:y0 + tile_h, x0:x0 + tile_w], (tile_w * 2, tile_h * 2), interpolation=cv2.INTER_NEAREST))
+        message = (f'第 {worst[0] + 1} 行第 {worst[1] + 1} 块挪了 ({worst[2]:.1f}, {worst[3]:.1f}) 像素'
+                   f'（上限 {options["max_tile_shift_px"]}，{len(counted)} 块参与）；叠图 {tile_name}')
+        if args.reviewed:
+            print(message + '；看过叠图，轮廓对得上，照用')
+        else:
+            problems.append(message + '；看过轮廓对得上就加 -PaintingReviewed 重跑')
     if correlation < options['min_painting_edge_corr'] and not args.reviewed:
         problems.append(f'轮廓和照片的边缘相关 {correlation:.3f} 低于提示线 {options["min_painting_edge_corr"]}：'
                         f'可能形状或位置改得多，也可能只是装饰画得多；看 {args.out_dir} 里的 painting_edges.png'

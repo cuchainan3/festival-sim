@@ -121,7 +121,7 @@
     - `run_b311.ps1 -Step stylize -Festival <Christmas|Halloween|SpringFestival>`：
       - 第一次先在 `data\refs\b311\regs_ref\` 建 ReGS 用的参考视角（`make_ref_view.py frame`）；日常版重训过或 `b311.json` 的分辨率改了，会自动重建。
       - 先对齐：`align_painting.py` 按边缘估一个仿射变换，把参考图对准照片（AI 画图或手工校正后常有整体拉伸），结果和变换在 `ref_input\painting_aligned.png`、`painting_align.json`；要挪的位移超过上限（`b311.json`）时停下。
-      - 再查对齐后的图：尺寸要是照片（3826×2137）的整数分之一；缩到训练尺寸后整体和分块都不能挪动；轮廓和照片差得多时停下，叠图在 `output\regs\b311_<节日小写>\ref_input\painting_edges.png`（红是参考图的边缘、绿是照片的），看过没问题加 `-PaintingReviewed -Force` 重跑。
+      - 再查对齐后的图：尺寸要是照片（3826×2137）的整数分之一；缩到训练尺寸后整体和分块都不能挪动；轮廓和照片差得多时停下，叠图在 `output\regs\b311_<节日小写>\ref_input\painting_edges.png`（红是参考图的边缘、绿是照片的），看过没问题加 `-PaintingReviewed -Force` 重跑。某一块挪得超过上限时同样停下，那一块的叠图放大写成 `ref_input\painting_tile_<行>_<列>.png`；画上新加的纹理、重画的电线也会把分块平移带偏，看过轮廓对得上就加 `-PaintingReviewed`（只放过轮廓和分块这两项，尺寸和整体平移照查）。
       - ReGS 从日常版检查点开始风格化，输出在 `output\regs\b311_<节日小写>\`；参考视角和缩好的参考图在它的 `ref_input\`（ReGS 从参考图所在的目录读参考视角）。
     - `run_b311.ps1 -Step styled-review -Festival <同上>`：输出在 `review\b311_<节日小写>\`：环视图和总览、`ring_depth.npz`、`ref_painting.png`（参考图）、`ref_before.png`、`ref_after.png`（参考视角上风格化前后）、`stylize_check.json`。查高斯数涨了多少、参考视角上是否比风格化前明显接近参考图、环视相机下的深度和日常版是否一致（日常版的深度第一次时渲染到 `review\b311\ring_depth.npz`）。
     - 第二个参考视角（补第一张没看到的那一侧）：第二张参考图放进 `data\refs\b311\<节日小写>_2\`，`stylize` 和 `styled-review` 加 `-View 2`。ReGS 用的参考视角在 `data\refs\b311\regs_ref2\`，输出名在节日后加 `_v2`（`output\regs\b311_<节日小写>_v2\`、`review\b311_<节日小写>_v2\`）；复核目录里这个视角的文件以 `ref2` 开头，结果是 `stylize_check2.json`。
