@@ -23,6 +23,12 @@ namespace FestivalSIM.Flow
         [SerializeField, Tooltip("节日的切换顺序")]
         FestivalSequence _sequence;
 
+        [SerializeField, Tooltip("切换时在旧节日 Leaving 之后、卸载之前播放的过渡；不接时直接换")]
+        SwitchTransition _transition;
+
+        [SerializeField, Tooltip("过渡超过这么多秒还没做完就取消，照常往下走")]
+        float _transitionTimeout = 10f;
+
         readonly List<GameObject> _roots = new List<GameObject>();
         FlowSession _session;
         Scene _currentScene;
@@ -32,6 +38,9 @@ namespace FestivalSIM.Flow
         int _mainRootBaseline;
         Vector3 _switchOrigin;
         string _lastProblem;
+        int _transitionId;
+        Coroutine _transitionTimer;
+        Action<int> _onTransitionFinished;
 
         /// <summary>
         /// 切换成功后发：切走的节日名（启动时为 null）、新的当前节日；旧节日的物体这时已经销毁
@@ -65,6 +74,11 @@ namespace FestivalSIM.Flow
 
         public FestivalSequence Sequence => _sequence;
 
+        /// <summary>
+        /// RequestNext 会切到的节日名（当前节日在顺序里就是下一个，不在就是第一个）；还没启动或顺序为空时为 null
+        /// </summary>
+        public string NextFestivalName => _session != null ? _session.NextName() : null;
+
         void OnEnable()
         {
             SceneManager.sceneLoaded += OnSceneLoaded;
@@ -73,6 +87,11 @@ namespace FestivalSIM.Flow
         void OnDisable()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
+            if (_session != null && _session.IsPlayingTransition)
+            {
+                StopTransitionTimer();
+                CancelTransitionSafely(_transitionId);
+            }
         }
 
         IEnumerator Start()
@@ -85,7 +104,7 @@ namespace FestivalSIM.Flow
                 Debug.LogWarning("[FestivalFlow] 没有设节日顺序", this);
             }
 
-            _session = new FlowSession(paths);
+            _session = new FlowSession(paths, _transition != null);
             string commandLineName = StartPoint.FindArgument(Environment.GetCommandLineArgs(), StartPoint.CommandLineFlag);
             FestivalTarget start = StartPoint.Resolve(EditorStartScenePath, commandLineName, paths);
             _mainRootBaseline = gameObject.scene.rootCount;
@@ -168,6 +187,9 @@ namespace FestivalSIM.Flow
                 case FlowCommandKind.UnloadCurrent:
                     BeginUnload(_currentScene);
                     break;
+                case FlowCommandKind.PlayTransition:
+                    BeginTransition();
+                    break;
                 case FlowCommandKind.UnloadIncoming:
                     BeginUnload(_incomingScene);
                     break;
@@ -188,6 +210,79 @@ namespace FestivalSIM.Flow
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(command), command.Kind, "没有处理的命令");
+            }
+        }
+
+        // 编号只增不减：finished 只认当前这一次，上一次迟到的回报不会提前结束这一次
+        void BeginTransition()
+        {
+            _transitionId++;
+            int id = _transitionId;
+            if (_onTransitionFinished == null)
+            {
+                _onTransitionFinished = OnTransitionFinished;
+            }
+
+            _transitionTimer = StartCoroutine(TransitionTimeout(id));
+            try
+            {
+                _transition.Play(id, _current, _incoming, _switchOrigin, _onTransitionFinished);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception, this);
+                AbandonTransition(id);
+            }
+        }
+
+        void OnTransitionFinished(int id)
+        {
+            if (id != _transitionId || _session == null || !_session.IsPlayingTransition)
+            {
+                return;
+            }
+
+            StopTransitionTimer();
+            Execute(_session.OnTransitionFinished());
+        }
+
+        IEnumerator TransitionTimeout(int id)
+        {
+            yield return new WaitForSecondsRealtime(_transitionTimeout);
+            _transitionTimer = null;
+            if (id == _transitionId && _session.IsPlayingTransition)
+            {
+                Debug.LogWarning("[FestivalFlow] 过渡 " + _transitionTimeout + " 秒还没做完，取消，照常往下走", this);
+                AbandonTransition(id);
+            }
+        }
+
+        // 超时或 Play 抛异常：让过渡组件撤掉效果，流程当作做完往下走
+        void AbandonTransition(int id)
+        {
+            StopTransitionTimer();
+            CancelTransitionSafely(id);
+            Execute(_session.OnTransitionFinished());
+        }
+
+        void CancelTransitionSafely(int id)
+        {
+            try
+            {
+                _transition.Cancel(id);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception, this);
+            }
+        }
+
+        void StopTransitionTimer()
+        {
+            if (_transitionTimer != null)
+            {
+                StopCoroutine(_transitionTimer);
+                _transitionTimer = null;
             }
         }
 

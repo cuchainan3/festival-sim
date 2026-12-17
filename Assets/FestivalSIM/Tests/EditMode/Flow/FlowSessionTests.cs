@@ -244,5 +244,92 @@ namespace FestivalSIM.Tests.EditMode
             Assert.Throws<InvalidOperationException>(() => session.OnUnloaded());
             Assert.Throws<InvalidOperationException>(() => session.OnLoaded(1, 1));
         }
+
+        static FlowSession StartedWithTransition(string startPath, params string[] sequence)
+        {
+            FlowSession session = new FlowSession(sequence, true);
+            session.Start(FestivalTarget.FromPath(startPath));
+            session.OnLoaded(1, 1);
+            return session;
+        }
+
+        [Test]
+        public void WithTransition_StartEntersDirectly()
+        {
+            FlowSession session = new FlowSession(new[] { PathA, PathB }, true);
+            session.Start(FestivalTarget.FromPath(PathA));
+
+            FlowStep loaded = session.OnLoaded(1, 1);
+
+            Assert.That(Kinds(loaded), Does.Not.Contain(FlowCommandKind.PlayTransition), "启动时不播过渡");
+            Assert.That(session.State, Is.EqualTo(FlowState.Idle));
+        }
+
+        [Test]
+        public void WithTransition_PlaysBetweenLeavingAndUnload()
+        {
+            FlowSession session = StartedWithTransition(PathA, PathA, PathB);
+            session.RequestNext(true);
+
+            FlowStep loaded = session.OnLoaded(1, 1);
+            Assert.That(Kinds(loaded), Is.EqualTo(new[]
+            {
+                FlowCommandKind.ActivateIncoming, FlowCommandKind.RaiseLeaving, FlowCommandKind.PlayTransition,
+            }), "PlayTransition 是最后一条");
+            Assert.That(session.IsPlayingTransition, Is.True);
+            Assert.That(session.State, Is.EqualTo(FlowState.Switching));
+            Assert.That(session.RequestNext(true).Rejection, Is.EqualTo(FlowRejection.Switching), "过渡中再请求被拒");
+
+            FlowStep finished = session.OnTransitionFinished();
+            Assert.That(Kinds(finished), Is.EqualTo(new[] { FlowCommandKind.UnloadCurrent }));
+            Assert.That(session.IsPlayingTransition, Is.False);
+
+            FlowStep unloaded = session.OnUnloaded();
+            Assert.That(Kinds(unloaded), Is.EqualTo(new[]
+            {
+                FlowCommandKind.CommitIncoming, FlowCommandKind.RaiseEntered, FlowCommandKind.RaiseSwitched,
+            }));
+            Assert.That(session.CurrentName, Is.EqualTo("B"));
+        }
+
+        [Test]
+        public void TransitionFinished_OutsideTransition_AnswersNothing()
+        {
+            FlowSession session = StartedWithTransition(PathA, PathA, PathB);
+            Assert.That(session.OnTransitionFinished().Commands, Is.Empty, "空闲时的回报");
+
+            session.RequestNext(true);
+            session.OnLoaded(1, 1);
+            session.OnTransitionFinished();
+            Assert.That(session.OnTransitionFinished().Commands, Is.Empty, "重复的回报");
+            Assert.That(session.State, Is.EqualTo(FlowState.Switching));
+        }
+
+        [Test]
+        public void WithTransition_FailedLoad_SkipsTransition()
+        {
+            FlowSession session = StartedWithTransition(PathA, PathA, PathB);
+            session.RequestNext(true);
+
+            FlowStep loaded = session.OnLoaded(2, 1);
+
+            Assert.That(Kinds(loaded), Is.EqualTo(new[] { FlowCommandKind.UnloadIncoming }), "新场景没通过校验时不播过渡");
+        }
+
+        [Test]
+        public void NextName_FollowsRequestNext()
+        {
+            Assert.That(new FlowSession(Array.Empty<string>()).NextName(), Is.Null, "顺序为空");
+            Assert.That(new FlowSession(new[] { PathA, PathB }).NextName(), Is.EqualTo("A"), "还没有当前节日");
+
+            FlowSession session = StartedIn(PathA, PathA, PathB, PathC);
+            Assert.That(session.NextName(), Is.EqualTo("B"));
+            session.RequestSwitch("C", true);
+            CompleteSwitch(session);
+            Assert.That(session.NextName(), Is.EqualTo("A"), "到头回到第一个");
+
+            FlowSession outside = StartedIn(DevPath, PathA, PathB);
+            Assert.That(outside.NextName(), Is.EqualTo("A"), "当前节日不在顺序里");
+        }
     }
 }

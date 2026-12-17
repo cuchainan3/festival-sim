@@ -13,19 +13,23 @@ namespace FestivalSIM.Flow.Core
         {
             None,
             Loading,
+            Transitioning,
             UnloadingCurrent,
             UnloadingIncoming,
         }
 
         readonly string[] _paths;
+        readonly bool _hasTransition;
         FlowState _state = FlowState.NotStarted;
         Phase _phase = Phase.None;
         string _currentName;
         FestivalTarget _pending;
         string _failureReason;
 
-        public FlowSession(IReadOnlyList<string> sequencePaths)
+        /// <param name="hasTransition">装了过渡时，成功切换会在旧节日 Leaving 之后、卸载之前等过渡做完</param>
+        public FlowSession(IReadOnlyList<string> sequencePaths, bool hasTransition = false)
         {
+            _hasTransition = hasTransition;
             int count = sequencePaths != null ? sequencePaths.Count : 0;
             _paths = new string[count];
             for (int i = 0; i < count; i++)
@@ -50,6 +54,11 @@ namespace FestivalSIM.Flow.Core
         /// 正在等 OnLoaded 或 OnLoadFailed
         /// </summary>
         public bool IsAwaitingLoad => _phase == Phase.Loading;
+
+        /// <summary>
+        /// 正在等过渡做完（OnTransitionFinished）
+        /// </summary>
+        public bool IsPlayingTransition => _phase == Phase.Transitioning;
 
         public IReadOnlyList<string> SequencePaths => _paths;
 
@@ -86,9 +95,20 @@ namespace FestivalSIM.Flow.Core
                 return FlowStep.Rejected(FlowRejection.EmptySequence);
             }
 
-            int index = StartPoint.IndexOfName(_paths, _currentName);
-            int next = index < 0 ? 0 : (index + 1) % _paths.Length;
-            return RequestTarget(FestivalTarget.FromPath(_paths[next]), currentAllowsLeave);
+            return RequestTarget(FestivalTarget.FromPath(_paths[NextIndex()]), currentAllowsLeave);
+        }
+
+        /// <summary>
+        /// RequestNext 会切到的节日名；顺序为空时为 null
+        /// </summary>
+        public string NextName()
+        {
+            if (_paths.Length == 0)
+            {
+                return null;
+            }
+
+            return FestivalTarget.NameFromPath(_paths[NextIndex()]);
         }
 
         /// <summary>
@@ -145,11 +165,34 @@ namespace FestivalSIM.Flow.Core
                     Switched(null));
             }
 
+            if (_hasTransition)
+            {
+                _phase = Phase.Transitioning;
+                return FlowStep.Run(
+                    FlowCommand.Of(FlowCommandKind.ActivateIncoming),
+                    FlowCommand.Of(FlowCommandKind.RaiseLeaving),
+                    FlowCommand.Of(FlowCommandKind.PlayTransition));
+            }
+
             _phase = Phase.UnloadingCurrent;
             return FlowStep.Run(
                 FlowCommand.Of(FlowCommandKind.ActivateIncoming),
                 FlowCommand.Of(FlowCommandKind.RaiseLeaving),
                 FlowCommand.Of(FlowCommandKind.UnloadCurrent));
+        }
+
+        /// <summary>
+        /// 过渡做完（或被取消后当作做完）；不在等过渡时答复空命令表：迟到、重复的回报都不影响流程
+        /// </summary>
+        public FlowStep OnTransitionFinished()
+        {
+            if (_phase != Phase.Transitioning)
+            {
+                return FlowStep.Run();
+            }
+
+            _phase = Phase.UnloadingCurrent;
+            return FlowStep.Run(FlowCommand.Of(FlowCommandKind.UnloadCurrent));
         }
 
         /// <summary>
@@ -216,6 +259,18 @@ namespace FestivalSIM.Flow.Core
                 default:
                     return FlowRejection.None;
             }
+        }
+
+        // 当前节日在顺序里就取下一个（到头回到第一个），不在（或还没有当前节日）就取第一个
+        int NextIndex()
+        {
+            int index = StartPoint.IndexOfName(_paths, _currentName);
+            if (index < 0)
+            {
+                return 0;
+            }
+
+            return (index + 1) % _paths.Length;
         }
 
         FlowStep RequestTarget(FestivalTarget target, bool currentAllowsLeave)

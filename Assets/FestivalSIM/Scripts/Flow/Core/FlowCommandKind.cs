@@ -26,6 +26,12 @@ namespace FestivalSIM.Flow.Core
         UnloadCurrent,
 
         /// <summary>
+        /// 播放切换的过渡（新节日已是活动场景、旧节日已收到 Leaving、两个场景都在），做完回报 OnTransitionFinished；
+        /// 总是命令表的最后一条
+        /// </summary>
+        PlayTransition,
+
+        /// <summary>
         /// 卸载没通过校验的新场景，完成后回报 OnUnloaded
         /// </summary>
         UnloadIncoming,
