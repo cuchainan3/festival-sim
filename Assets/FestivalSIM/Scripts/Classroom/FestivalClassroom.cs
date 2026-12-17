@@ -1,5 +1,6 @@
 using Gsplat;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace FestivalSIM.Classroom
 {
@@ -49,6 +50,13 @@ namespace FestivalSIM.Classroom
         // 在渲染物体第一次 Update（绑资产、开始上传）之前定好设置，Inspector 里改过的也拉回来
         void Awake()
         {
+            // 没有图形设备时（批处理加 -nographics 跑测试）插件找不到计算着色器，每帧绑资产都报错，还拖住后面的测试；这时不画教室
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+            {
+                Renderer.enabled = false;
+                return;
+            }
+
             Configure(Renderer);
         }
 
