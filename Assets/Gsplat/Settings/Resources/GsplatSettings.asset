@@ -17,7 +17,7 @@ MonoBehaviour:
   EnableGlobalSort: 0
   SplatInstanceSize: 128
   UploadBatchSize: 100000
-  MaxRenderOrder: 1
+  MaxRenderOrder: 3
   DisplayBoundingBoxes: 0
   CameraTranslationRefreshTreshold: 0.2
   CameraRotationRefreshTreshold: 10
