@@ -796,12 +796,17 @@ function Invoke-Merge {
     $model = New-StepOutput -Path $run.Model -Root $StyledRoot -Force:$Force
     $ply = Join-Path $model $plyName
     New-Item -ItemType Directory -Path (Split-Path -Parent $ply) | Out-Null
+    $arguments = @(
+        (Join-Path $PSScriptRoot 'merge_styled.py'),
+        '--ply-a', $parts[0], '--camera-a', (Join-Path $run.Views[0].ViewDir 'ref_camera.json'),
+        '--ply-b', $parts[1], '--camera-b', (Join-Path $run.Views[1].ViewDir 'ref_camera.json'),
+        '--out-ply', $ply, '--stats', (Join-Path $model 'merge.json'))
+    # b311.json 给了分界偏航角时按扇区分（第二个视角斜着看到的门口一带画得糊，划给第一份）
+    if ($B311.merge -and $B311.merge.seam_yaw_deg) {
+        $arguments += @('--seams') + @($B311.merge.seam_yaw_deg | ForEach-Object { "$_" })
+    }
     Invoke-SceneStep -Script $ScriptName -Step "merge-$($run.Name)" -Action {
-        Invoke-Native -FilePath $ScenePython -LogPath (Join-Path $SceneLogsDir "run_b311-merge-$($run.Name).log") -ArgumentList @(
-            (Join-Path $PSScriptRoot 'merge_styled.py'),
-            '--ply-a', $parts[0], '--camera-a', (Join-Path $run.Views[0].ViewDir 'ref_camera.json'),
-            '--ply-b', $parts[1], '--camera-b', (Join-Path $run.Views[1].ViewDir 'ref_camera.json'),
-            '--out-ply', $ply, '--stats', (Join-Path $model 'merge.json'))
+        Invoke-Native -FilePath $ScenePython -LogPath (Join-Path $SceneLogsDir "run_b311-merge-$($run.Name).log") -ArgumentList $arguments
         $ply
     }
     Invoke-StyledReview -Run $run

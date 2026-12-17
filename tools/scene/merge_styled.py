@@ -3,10 +3,11 @@
 用法：
     python merge_styled.py --ply-a <第一个参考视角的风格化 .ply> --camera-a <view\\ref_camera.json>
             --ply-b <第二个参考视角的风格化 .ply> --camera-b <view2\\ref_camera.json>
-            --out-ply <拼好的 .ply> --stats <统计 json>
+            --out-ply <拼好的 .ply> --stats <统计 json> [--seams <偏航 1> <偏航 2>]
 
 两份都从同一个日常版风格化而来，几何对齐、表头一样（ReGS 的结果是 0 阶球谐）。以记号（原点）为中心，
 看每个高斯中心的水平方向离哪个参考视角的朝向近，就取那一份里的它；两个朝向时，分界是过记号的一条竖直平面。
+给了 --seams 时改按扇区分：两个偏航角（Unity，0 度朝 +Z、向 +X 为正）把一圈分成两段，含第一个参考视角朝向的那段归第一份。
 坐标：训练数据是 x 右、y 下、z 前，Unity 里 y 取反，水平面上的 x、z 两边一样，所以直接用 ref_camera.json 的 Unity 朝向。
 结束时打印 MERGE_STYLED_DONE。
 """
@@ -68,6 +69,14 @@ def heading(camera_path):
     return info['frame'], vector / norm
 
 
+def sector_containing(seams, yaw):
+    # 两个分界把一圈分成两段，返回含 yaw 的那段（起点、终点，按偏航角增大的方向走）
+    first, second = seams
+    if (yaw - first) % 360.0 <= (second - first) % 360.0:
+        return first, second
+    return second, first
+
+
 def main():
     parser = argparse.ArgumentParser(description='两个参考视角的风格化结果按位置拼成一份')
     parser.add_argument('--ply-a', required=True)
@@ -76,6 +85,8 @@ def main():
     parser.add_argument('--camera-b', required=True)
     parser.add_argument('--out-ply', required=True)
     parser.add_argument('--stats', required=True)
+    parser.add_argument('--seams', type=float, nargs=2, metavar=('YAW1', 'YAW2'),
+                        help='按扇区分时的两个分界偏航角（度）；不给时按离哪个朝向近分')
     args = parser.parse_args()
 
     header_a, data_a = read_ply(args.ply_a)
@@ -86,10 +97,16 @@ def main():
     frame_b, heading_b = heading(args.camera_b)
     turn = math.degrees(math.acos(float(np.clip(heading_a @ heading_b, -1.0, 1.0))))
 
+    yaw_a = math.degrees(math.atan2(*heading_a))
+
     # 离哪个朝向近：比两个单位朝向和水平位置的点积，大的那个近；正好在分界上的归第一份
     def side_a(data):
         position = np.stack([data['x'], data['z']], axis=1).astype(np.float64)
-        return position @ heading_a >= position @ heading_b
+        if args.seams is None:
+            return position @ heading_a >= position @ heading_b
+        start, end = sector_containing(args.seams, yaw_a)
+        yaw = np.degrees(np.arctan2(position[:, 0], position[:, 1]))
+        return (yaw - start) % 360.0 <= (end - start) % 360.0
 
     keep_a = side_a(data_a)
     keep_b = ~side_a(data_b)
@@ -98,10 +115,13 @@ def main():
     merged = np.concatenate([data_a[keep_a], data_b[keep_b]])
     write_ply(args.out_ply, header_a, merged)
 
-    # 分界平面的法线是两个朝向之差；平面在水平面上的走向（Unity 偏航角，0 度朝 +Z）是它转 90 度
-    normal = heading_a - heading_b
-    boundary_yaw = math.degrees(math.atan2(-normal[1], normal[0]))
-    boundary = sorted(round((boundary_yaw + offset + 180) % 360 - 180, 1) for offset in (0, 180))
+    if args.seams is None:
+        # 分界平面的法线是两个朝向之差；平面在水平面上的走向（Unity 偏航角，0 度朝 +Z）是它转 90 度
+        normal = heading_a - heading_b
+        boundary_yaw = math.degrees(math.atan2(-normal[1], normal[0]))
+        boundary = sorted(round((boundary_yaw + offset + 180) % 360 - 180, 1) for offset in (0, 180))
+    else:
+        boundary = sorted(round((value + 180) % 360 - 180, 1) for value in args.seams)
     stats = {
         'a': {'ply': args.ply_a, 'frame': frame_a, 'yaw_deg': round(math.degrees(math.atan2(*heading_a)), 2),
               'gaussians': int(len(data_a)), 'kept': int(keep_a.sum())},
@@ -110,6 +130,7 @@ def main():
         'merged_gaussians': int(len(merged)),
         'heading_turn_deg': round(turn, 2),
         'boundary_yaw_deg': boundary,
+        'rule': 'nearest_heading' if args.seams is None else 'sector',
     }
     with open(args.stats, 'w', encoding='utf-8') as stream:
         json.dump(stats, stream, ensure_ascii=False, indent=2)
