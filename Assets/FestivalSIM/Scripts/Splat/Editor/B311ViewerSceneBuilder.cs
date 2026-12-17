@@ -21,7 +21,7 @@ namespace FestivalSIM.Splat.EditorTools
         const string SceneFolder = "Assets/FestivalSIM/Scenes/Dev/";
         const string SceneStem = "B311Viewer";
         public const string ScenePath = SceneFolder + SceneStem + ".unity";
-        public const string SplatName = "B311";
+        public const string SplatName = SplatNames.Daily;
 
         // XRI 示例里的 XR Interaction Simulator 预制体，和主场景用的同一个
         const string SimulatorPrefabGuid = "58d0a4ac86f2348deb02f3880c71378e";
@@ -89,17 +89,18 @@ namespace FestivalSIM.Splat.EditorTools
         /// </summary>
         public static string ScenePathFor(string splatName)
         {
-            if (splatName == SplatName)
-            {
-                return ScenePath;
-            }
-
-            if (!splatName.StartsWith(SplatName, StringComparison.Ordinal) || splatName.Length == SplatName.Length)
+            string festivalPart = SplatNames.FestivalPart(splatName);
+            if (festivalPart == null)
             {
                 throw new ArgumentException("查看场景只给 B311 和它的节日版本（B311 后面接节日名）生成：" + splatName);
             }
 
-            return SceneFolder + SceneStem + "_" + splatName.Substring(SplatName.Length) + ".unity";
+            if (festivalPart.Length == 0)
+            {
+                return ScenePath;
+            }
+
+            return SceneFolder + SceneStem + "_" + festivalPart + ".unity";
         }
 
         // 标了 EditorOnly 的物体打包时被去掉，对模拟器预制体的引用也就不进包；查看场景不用吹气，麦克风不接

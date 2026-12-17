@@ -20,7 +20,8 @@ namespace FestivalSIM.Flow.EditorTools
     /// <summary>
     /// 生成主场景 Scenes/Main.unity：带手的 XR Origin（手常开、没有手柄、不能移动，捏合接到 XRI 的"选中"）、FestivalSystem、
     /// 节日切换（挥手或 PageDown）和数据入口、EventSystem、XR Interaction Manager，Editor 里没接头显时用的模拟器；不放灯
-    /// 场景由这里生成，出错时改这里重新生成，不在 Editor 里手改
+    /// 场景由这里建骨架，生成入口（菜单、批处理）在上层的 Classroom.EditorTools.ClassroomSceneTools，它再装上教室的部分；
+    /// 出错时改工具重新生成，不在 Editor 里手改
     /// </summary>
     public static class MainSceneBuilder
     {
@@ -34,26 +35,10 @@ namespace FestivalSIM.Flow.EditorTools
         const string HandVisualizerName = "Hand Visualizer";
         const string SelectInputField = "m_SelectInput";
 
-        [MenuItem("FestivalSIM/生成主场景")]
-        public static void Build()
-        {
-            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
-            {
-                return;
-            }
-
-            BuildScene();
-        }
-
         /// <summary>
-        /// 批处理入口：-executeMethod FestivalSIM.Flow.EditorTools.MainSceneBuilder.BuildBatch，退出码 0 成功、1 失败
+        /// 新开主场景并建好骨架，替换当前打开的场景；还没存盘，存盘用 Save
         /// </summary>
-        public static void BuildBatch()
-        {
-            SceneBuildUtility.RunBatch(BuildScene);
-        }
-
-        static void BuildScene()
+        public static Scene CreateScene()
         {
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             XROrigin origin = XrRigBuilder.Create(XrOriginHandsPrefabGuid, scene);
@@ -65,7 +50,14 @@ namespace FestivalSIM.Flow.EditorTools
             eventSystem.AddComponent<XRUIInputModule>();
 
             CreateFestivalSystem(origin);
+            return scene;
+        }
 
+        /// <summary>
+        /// 存到 Scenes/Main.unity
+        /// </summary>
+        public static void Save(Scene scene)
+        {
             SceneBuildUtility.EnsureFolder("Assets/FestivalSIM/Scenes");
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
             {

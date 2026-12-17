@@ -14,6 +14,9 @@
         "FestivalSIM.Flow.Core",
         "FestivalSIM.Flow",
         "FestivalSIM.Flow.EditorTools",
+        "FestivalSIM.Classroom",
+        "FestivalSIM.Classroom.EditorTools",
+        "Gsplat",
         "Unity.XR.CoreUtils",
         "Unity.XR.Interaction.Toolkit",
         "UnityEngine.UI"

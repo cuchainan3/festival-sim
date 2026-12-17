@@ -1,0 +1,22 @@
+{
+    "name": "FestivalSIM.Classroom.EditorTools",
+    "rootNamespace": "FestivalSIM.Classroom.EditorTools",
+    "references": [
+        "FestivalSIM.Classroom",
+        "FestivalSIM.Flow",
+        "FestivalSIM.Flow.EditorTools",
+        "FestivalSIM.Splat.EditorTools",
+        "Gsplat"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

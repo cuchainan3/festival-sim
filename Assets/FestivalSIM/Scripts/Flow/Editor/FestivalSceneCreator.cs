@@ -267,6 +267,26 @@ namespace FestivalSIM.Flow.EditorTools
             AssetDatabase.SaveAssets();
         }
 
+        /// <summary>
+        /// 场景路径在顺序里就去掉，其余的次序不变；不在就什么都不做
+        /// </summary>
+        public static void RemoveFromSequence(string scenePath)
+        {
+            FestivalSequence sequence = LoadOrCreateSequence();
+            SerializedObject serialized = new SerializedObject(sequence);
+            SerializedProperty paths = serialized.FindProperty(ScenePathsField);
+            for (int i = paths.arraySize - 1; i >= 0; i--)
+            {
+                if (paths.GetArrayElementAtIndex(i).stringValue == scenePath)
+                {
+                    paths.DeleteArrayElementAtIndex(i);
+                }
+            }
+
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            AssetDatabase.SaveAssets();
+        }
+
         static string BuildAssemblyDefinition(string festivalName)
         {
             StringBuilder builder = new StringBuilder();

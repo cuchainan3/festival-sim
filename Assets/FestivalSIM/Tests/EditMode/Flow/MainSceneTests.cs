@@ -22,7 +22,7 @@ namespace FestivalSIM.Tests.EditMode
 {
     /// <summary>
     /// 主场景的结构：只在主场景里有一份的东西各一份，全程空手（没有手柄和手与手柄的切换），不能移动，不放灯
-    /// 场景由 MainSceneBuilder 生成；这里叠加打开它检查，检查完关掉，不改当前打开的场景
+    /// 场景由 ClassroomSceneTools 调 MainSceneBuilder 生成；这里叠加打开它检查，检查完关掉，不改当前打开的场景
     /// </summary>
     public class MainSceneTests
     {
@@ -32,7 +32,7 @@ namespace FestivalSIM.Tests.EditMode
         public void OpenScene()
         {
             Assert.That(AssetDatabase.LoadAssetAtPath<SceneAsset>(MainSceneBuilder.ScenePath), Is.Not.Null,
-                "找不到 " + MainSceneBuilder.ScenePath + "，先运行 MainSceneBuilder.BuildBatch");
+                "找不到 " + MainSceneBuilder.ScenePath + "，先运行 ClassroomSceneTools.BuildMainBatch");
             _scene = EditorSceneManager.OpenScene(MainSceneBuilder.ScenePath, OpenSceneMode.Additive);
         }
 
@@ -48,6 +48,14 @@ namespace FestivalSIM.Tests.EditMode
         List<T> Find<T>() where T : Component
         {
             return _scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<T>(true)).ToList();
+        }
+
+        [Test]
+        public void Camera_HasBlackBackground()
+        {
+            Camera camera = Find<Camera>().Single();
+            Assert.That(camera.clearFlags, Is.EqualTo(CameraClearFlags.SolidColor), "教室的 3DGS 在黑底上训练，背景用纯色");
+            Assert.That(camera.backgroundColor, Is.EqualTo(Color.black));
         }
 
         [Test]
