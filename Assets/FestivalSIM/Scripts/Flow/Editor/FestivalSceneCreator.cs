@@ -71,6 +71,23 @@ namespace FestivalSIM.Flow.EditorTools
                 + "，代码放 " + ModuleFolderFor(festivalName) + "/");
         }
 
+        // 先建了场景、还没有代码的节日（例如工具建的圣诞、万圣、春节），要写代码时补上代码目录和程序集定义
+        [MenuItem("FestivalSIM/给当前节日建代码目录")]
+        public static void EnsureModuleForActiveScene()
+        {
+            Scene scene = SceneManager.GetActiveScene();
+            string folder = Path.GetDirectoryName(scene.path)?.Replace('\\', '/');
+            string problem = folder != FestivalsFolder ? "先打开 " + FestivalsFolder + " 里的节日场景" : CheckNameFormat(scene.name);
+            if (problem != null)
+            {
+                EditorUtility.DisplayDialog("给当前节日建代码目录", problem, "好");
+                return;
+            }
+
+            EnsureModule(scene.name);
+            Debug.Log("[FestivalSceneCreator] " + scene.name + " 的代码放 " + ModuleFolderFor(scene.name) + "/");
+        }
+
         /// <summary>
         /// 批处理入口：-executeMethod FestivalSIM.Flow.EditorTools.FestivalSceneCreator.CreateBatch -festivalName 名字，退出码 0 成功、1 失败
         /// </summary>
