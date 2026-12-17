@@ -14,4 +14,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   _scenePaths:
   - Assets/FestivalSIM/Scenes/Festivals/Daily.unity
-  - Assets/FestivalSIM/Scenes/Festivals/Sample.unity
+  - Assets/FestivalSIM/Scenes/Festivals/Christmas.unity
+  - Assets/FestivalSIM/Scenes/Festivals/Halloween.unity
+  - Assets/FestivalSIM/Scenes/Festivals/SpringFestival.unity
