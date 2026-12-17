@@ -83,8 +83,8 @@
   },
   "stylize": {
     "resolution": 1,
-    "iterations": 3000,
-    "densify_until_iter": 1500,
+    "iterations": 20000,
+    "densify_until_iter": 5000,
     "densify_grad_threshold": 5e-5,
     "max_gaussian_growth": 1.5,
     "min_ref_gain_db": 3,
