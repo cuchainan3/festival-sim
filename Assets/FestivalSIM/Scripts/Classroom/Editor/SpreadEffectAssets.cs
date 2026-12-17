@@ -9,6 +9,7 @@ namespace FestivalSIM.Classroom.EditorTools
     /// <summary>
     /// 过渡默认的光点素材：波前的金色光点、挥手时手掌处的一团光，各一份材质和预制体
     /// 不在才建，已有的不覆盖（在 Editor 里调过的保留）；材质要找 URP 的粒子着色器，在带显卡的批处理或 Editor 里跑
+    /// 用普通的透明混合，不用叠加：教室的墙面、地面很亮，叠加的光点在上面几乎看不出来
     /// </summary>
     public static class SpreadEffectAssets
     {
@@ -18,15 +19,16 @@ namespace FestivalSIM.Classroom.EditorTools
         public const string BurstPrefabPath = "Assets/FestivalSIM/Prefabs/Classroom/PalmBurst.prefab";
 
         /// <summary>
-        /// 手掌处的光排在两份教室和波前光点之后，盖在一切之上（手和眼睛之间基本没有别的东西）
+        /// 手掌处的光也画在两份教室之上（手和眼睛之间基本没有别的东西）
         /// </summary>
         public const int BurstRenderQueue = 3003;
 
         const string ParticleShaderName = "Universal Render Pipeline/Particles/Unlit";
         const string ParticleTextureName = "Default-Particle.psd";
-        const float AdditiveBlend = 2f;
+        const float AlphaBlend = 0f;
 
-        static readonly Color Gold = new Color(1f, 0.8f, 0.35f, 1f);
+        static readonly Color Gold = new Color(1f, 0.74f, 0.16f, 1f);
+        static readonly Color Amber = new Color(1f, 0.5f, 0.12f, 1f);
         static readonly Color WarmWhite = new Color(1f, 0.95f, 0.8f, 1f);
 
         public static ParticleSystem FrontSparkle()
@@ -61,7 +63,7 @@ namespace FestivalSIM.Classroom.EditorTools
             return AssetDatabase.LoadAssetAtPath<ParticleSystem>(path);
         }
 
-        // 叠加混合、透明、不写深度；队列用 URP 的 _QueueOffset 定，在材质面板里改别的设置也不丢
+        // 透明混合、不写深度；队列用 URP 的 _QueueOffset 定，在材质面板里改别的设置也不丢
         static Material EnsureMaterial(string path, int renderQueue)
         {
             Material existing = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -78,7 +80,7 @@ namespace FestivalSIM.Classroom.EditorTools
 
             Material material = new Material(shader);
             material.SetFloat("_Surface", 1f);
-            material.SetFloat("_Blend", AdditiveBlend);
+            material.SetFloat("_Blend", AlphaBlend);
             material.SetFloat("_QueueOffset", renderQueue - 3000);
             material.SetColor("_BaseColor", Color.white);
             Texture2D texture = AssetDatabase.GetBuiltinExtraResource<Texture2D>(ParticleTextureName);
@@ -103,13 +105,13 @@ namespace FestivalSIM.Classroom.EditorTools
             main.duration = 1f;
             main.loop = true;
             main.playOnAwake = false;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.6f, 1f);
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.4f);
             main.startSpeed = new ParticleSystem.MinMaxCurve(0.02f, 0.12f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.02f, 0.045f);
-            main.startColor = new ParticleSystem.MinMaxGradient(Gold, WarmWhite);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.04f, 0.08f);
+            main.startColor = new ParticleSystem.MinMaxGradient(Gold, Amber);
             main.gravityModifier = -0.03f;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.maxParticles = 4000;
+            main.maxParticles = 6000;
             ParticleSystem.EmissionModule emission = system.emission;
             emission.enabled = false;
             ParticleSystem.ShapeModule shape = system.shape;
@@ -130,7 +132,7 @@ namespace FestivalSIM.Classroom.EditorTools
             main.playOnAwake = false;
             main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.6f);
             main.startSpeed = new ParticleSystem.MinMaxCurve(0.5f, 1.4f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.012f, 0.035f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.015f, 0.04f);
             main.startColor = new ParticleSystem.MinMaxGradient(Gold, WarmWhite);
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.maxParticles = 200;

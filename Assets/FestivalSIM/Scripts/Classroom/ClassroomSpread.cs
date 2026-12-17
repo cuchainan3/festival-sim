@@ -13,7 +13,8 @@ namespace FestivalSIM.Classroom
     [DefaultExecutionOrder(-100)]
     public sealed class ClassroomSpread : SwitchTransition
     {
-        // 旧教室 0 档，新教室 2 档，中间那档留给波前的粒子；插件设置 MaxRenderOrder 要至少 3（RenderingSetup 管）
+        // 旧教室 0 档，新教室 2 档；中间那档原给波前光点，光点改画在两份之上后空着，头显里看过再定用不用
+        // 插件设置 MaxRenderOrder 要至少 3（RenderingSetup 管）
         const uint OldOrder = 0;
         const uint NewOrder = 2;
 

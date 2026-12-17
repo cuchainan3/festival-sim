@@ -7,7 +7,7 @@ using UnityEngine;
 namespace FestivalSIM.Tests.EditMode
 {
     /// <summary>
-    /// 工具生成的默认光点素材：波前光点排 3001、手掌处的光排 3003；都不自动播放；波前的自己不发、手掌处的一下发完
+    /// 工具生成的默认光点素材：波前光点和手掌处的光都排 3003（两份教室之上）；都不自动播放；波前的自己不发、手掌处的一下发完
     /// </summary>
     public class SpreadEffectAssetsTests
     {
@@ -19,7 +19,7 @@ namespace FestivalSIM.Tests.EditMode
         }
 
         [Test]
-        public void Materials_AreAdditive_InTheirQueues()
+        public void Materials_DrawAboveBothClassrooms()
         {
             Material front = Load<Material>(SpreadEffectAssets.FrontMaterialPath);
             Material burst = Load<Material>(SpreadEffectAssets.BurstMaterialPath);

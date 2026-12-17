@@ -28,7 +28,7 @@ namespace FestivalSIM.Build.EditorTools
         public const string GsplatSettingsTypeName = "Gsplat.GsplatSettings, Gsplat";
 
         /// <summary>
-        /// 3DGS 插件分几档绘制先后（GsplatSettings.MaxRenderOrder）：节日切换的过渡要旧教室、波前粒子、新教室三档
+        /// 3DGS 插件分几档绘制先后（GsplatSettings.MaxRenderOrder）：节日切换的过渡里旧教室 0 档、新教室 2 档，中间一档备用
         /// </summary>
         public const int RequiredGsplatRenderOrders = 3;
 
@@ -145,7 +145,7 @@ namespace FestivalSIM.Build.EditorTools
             else if (snapshot.GsplatMaxRenderOrder < RequiredGsplatRenderOrders)
             {
                 problems.Add("3DGS 插件的绘制先后只有 " + snapshot.GsplatMaxRenderOrder + " 档，节日切换的过渡要 "
-                    + RequiredGsplatRenderOrders + " 档（旧教室、波前粒子、新教室）；运行 RenderingSetup.ApplyBatch");
+                    + RequiredGsplatRenderOrders + " 档（旧教室 0 档、新教室 2 档）；运行 RenderingSetup.ApplyBatch");
             }
 
             if (snapshot.Pipelines.Count == 0)

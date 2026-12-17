@@ -7,11 +7,11 @@ namespace FestivalSIM.Classroom
 {
     /// <summary>
     /// 波前的光点：从新教室的高斯里抽表面点，球面快扫到时在那里发一个粒子，所以光点贴着墙面、桌面
-    /// 粒子排在旧教室和新教室之间（队列 3001）：球外的旧教室垫在下面，球里近处的新内容盖在上面
+    /// 粒子画在两份教室之上（队列 3003）：排在两份之间时，球面扫过后新教室马上把光点盖掉，扩散快的那段几乎看不见
     /// </summary>
     public sealed class SpreadFrontEffect
     {
-        public const int RenderQueue = 3001;
+        public const int RenderQueue = 3003;
 
         /// <summary>
         /// 抽点的种子，固定下来每次过渡抽到的点一样
@@ -121,7 +121,7 @@ namespace FestivalSIM.Classroom
             }
         }
 
-        // 预制体换了才重新实例化；组员的预制体不一定按约定设，这里强制成手动发射、世界空间、排在 3001
+        // 预制体换了才重新实例化；组员的预制体不一定按约定设，这里强制成手动发射、世界空间、排在 3003
         void EnsureSystem(ParticleSystem prefab)
         {
             if (_system != null && _systemSource == prefab)
