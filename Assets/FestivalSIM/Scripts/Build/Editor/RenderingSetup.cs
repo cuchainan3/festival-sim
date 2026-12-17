@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -359,16 +360,28 @@ namespace FestivalSIM.Build.EditorTools
             }
         }
 
-        // 设置资产按类型名找、按字段名读写，Build 不引用插件的程序集
+        // 设置资产按类型名找、按字段名读写，Build 不引用插件的程序集；只读时直接读资产文件的文本：
+        // 载入资产会触发插件建排序器，没有显卡（-nographics）时报找不到计算着色器内核
         static int ReadGsplatRenderOrders()
         {
-            SerializedObject settings = LoadGsplatSettings();
-            if (settings == null)
+            string[] guids = AssetDatabase.FindAssets("t:GsplatSettings");
+            if (guids.Length == 0)
             {
                 return 0;
             }
 
-            return (int)settings.FindProperty(GsplatRenderOrderField).longValue;
+            string prefix = GsplatRenderOrderField + ":";
+            foreach (string line in File.ReadLines(AssetDatabase.GUIDToAssetPath(guids[0])))
+            {
+                string trimmed = line.Trim();
+                if (trimmed.StartsWith(prefix, StringComparison.Ordinal)
+                    && int.TryParse(trimmed.Substring(prefix.Length).Trim(), out int orders))
+                {
+                    return orders;
+                }
+            }
+
+            return 0;
         }
 
         static void RaiseGsplatRenderOrders()
