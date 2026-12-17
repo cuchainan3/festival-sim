@@ -82,7 +82,7 @@
     "min_edge_corr": 0.5
   },
   "merge": {
-    "seam_yaw_deg": [-175, 45]
+    "seam_yaw_deg": [143, 45]
   },
   "stylize": {
     "resolution": 1,
