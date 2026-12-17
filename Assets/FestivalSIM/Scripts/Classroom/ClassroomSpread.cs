@@ -7,7 +7,8 @@ namespace FestivalSIM.Classroom
 {
     /// <summary>
     /// 节日切换的过渡：以手掌为球心，球里是新节日的教室和道具，球外还是旧的，球面按曲线长到房间盒的最远角
-    /// 装在主场景、接到 FestivalFlow 上；排在插件的渲染物体之前更新，同一帧两份教室和道具用同一个半径
+    /// 挥手那一刻手掌处亮一下、响一声；球面扫过的表面冒出光点
+    /// 装在主场景、接到 FestivalFlow 上；排在插件的渲染物体之前更新，同一帧两份教室、道具和光点用同一个半径
     /// </summary>
     [DefaultExecutionOrder(-100)]
     public sealed class ClassroomSpread : SwitchTransition
@@ -20,7 +21,7 @@ namespace FestivalSIM.Classroom
         float _duration = 2.5f;
 
         [SerializeField, Tooltip("0～1 的时间映到 0～1 的半径")]
-        AnimationCurve _curve = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
+        AnimationCurve _curve = SpreadTiming.DefaultCurve();
 
         [SerializeField, Tooltip("房间盒（Unity 坐标），最终半径是手掌到它最远角的距离；几份教室几何一样，共用一个")]
         Vector3 _roomMin = new Vector3(-12.5f, 0f, -5.5f);
@@ -31,7 +32,28 @@ namespace FestivalSIM.Classroom
         [SerializeField, Tooltip("新教室没传完时最多等这么多秒；还没传完就不扩散，传完直接出现")]
         float _maxUploadWait = 3f;
 
+        [SerializeField, Tooltip("波前的光点；新节日的教室配了自己的就用它的")]
+        ParticleSystem _defaultFrontEffect;
+
+        [SerializeField, Tooltip("一次过渡最多抽几个光点的位置")]
+        int _frontPoints = 8000;
+
+        [SerializeField, Tooltip("点离手掌的距离进入 [半径, 半径 + 这么多米] 时发光点，趁球面还没扫到时亮")]
+        float _frontBand = 0.2f;
+
+        [SerializeField, Tooltip("挥手那一刻手掌处的光")]
+        ParticleSystem _palmBurst;
+
+        [SerializeField, Tooltip("挥手那一刻的声音；新节日的教室配了自己的就用它的")]
+        AudioClip _defaultStartClip;
+
+        [SerializeField, Tooltip("开始扩散时的声音")]
+        AudioClip _sweepClip;
+
         readonly FestivalContentReveal _reveal = new FestivalContentReveal();
+        SpreadFrontEffect _front;
+        ParticleSystem _burst;
+        AudioSource _audio;
         GsplatCutout _keepInside;
         GsplatCutout _cutInside;
         int _id = -1;
@@ -56,10 +78,26 @@ namespace FestivalSIM.Classroom
 
         public bool IsPlaying => _id >= 0;
 
+        /// <summary>
+        /// 波前光点；测试和临时检查读它发了几个
+        /// </summary>
+        public SpreadFrontEffect Front => _front;
+
         void Awake()
         {
             _keepInside = CreateCutout("Spread Keep Inside", false);
             _cutInside = CreateCutout("Spread Cut Inside", true);
+            _front = new SpreadFrontEffect(transform, _frontPoints, _frontBand);
+            GameObject audioObject = new GameObject("Spread Audio");
+            audioObject.transform.SetParent(transform, false);
+            _audio = audioObject.AddComponent<AudioSource>();
+            _audio.playOnAwake = false;
+            _audio.spatialBlend = 1f;
+            if (_palmBurst != null)
+            {
+                _burst = Instantiate(_palmBurst, transform);
+                _burst.name = "Palm Burst";
+            }
         }
 
         public override void Play(int id, FestivalScene from, FestivalScene to, Vector3 origin, Action<int> finished)
@@ -80,6 +118,7 @@ namespace FestivalSIM.Classroom
             _waitStart = Time.unscaledTime;
             _spreading = false;
             CurrentRadius = 0f;
+            PlayStart();
         }
 
         public override void Cancel(int id)
@@ -89,6 +128,7 @@ namespace FestivalSIM.Classroom
                 return;
             }
 
+            _front.Cancel();
             Restore();
         }
 
@@ -143,7 +183,38 @@ namespace FestivalSIM.Classroom
                 Attach(_cutInside, _old);
             }
 
+            if (_new != null)
+            {
+                _front.Begin(_new.Asset, _new.transform, _origin, _new.FrontEffect != null ? _new.FrontEffect : _defaultFrontEffect);
+            }
+
+            PlayClip(_sweepClip);
             ApplyRadius(SpreadTiming.MinRadius);
+        }
+
+        // 手掌处亮一下、响一声（新节日配的声音优先）
+        void PlayStart()
+        {
+            if (_burst != null)
+            {
+                _burst.transform.position = _origin;
+                _burst.Clear(true);
+                _burst.Play(true);
+            }
+
+            AudioClip clip = _new != null && _new.StartClip != null ? _new.StartClip : _defaultStartClip;
+            PlayClip(clip);
+        }
+
+        void PlayClip(AudioClip clip)
+        {
+            if (clip == null)
+            {
+                return;
+            }
+
+            _audio.transform.position = _origin;
+            _audio.PlayOneShot(clip);
         }
 
         void ApplyRadius(float radius)
@@ -152,6 +223,7 @@ namespace FestivalSIM.Classroom
             Place(_keepInside, radius);
             Place(_cutInside, radius);
             _reveal.Apply(_origin, radius);
+            _front.Apply(radius);
         }
 
         void Complete()
@@ -162,12 +234,13 @@ namespace FestivalSIM.Classroom
             finished?.Invoke(id);
         }
 
-        // 撤掉切除、道具全放出、新教室整份显示、先后复位；之后不再调 finished
+        // 撤掉切除、道具全放出、光点停发（已发的自然消失）、新教室整份显示、先后复位；之后不再调 finished
         void Restore()
         {
             _keepInside.gameObject.SetActive(false);
             _cutInside.gameObject.SetActive(false);
             _reveal.End();
+            _front.End();
             if (_new != null)
             {
                 _new.Show();

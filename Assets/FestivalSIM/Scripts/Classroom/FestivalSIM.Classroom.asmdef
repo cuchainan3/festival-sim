@@ -3,7 +3,8 @@
     "rootNamespace": "FestivalSIM.Classroom",
     "references": [
         "FestivalSIM.Flow",
-        "Gsplat"
+        "Gsplat",
+        "Unity.Mathematics"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

@@ -44,6 +44,41 @@ namespace FestivalSIM.Tests.EditMode
             }
         }
 
+        [Test]
+        public void Install_Again_KeepsFestivalEffects()
+        {
+            const string Festival = "Halloween";
+            if (ClassroomInstaller.FindAsset(Festival) == null)
+            {
+                Assert.Ignore("本机没导入 " + Festival + " 的教室");
+            }
+
+            ParticleSystem front = AssetDatabase.LoadAssetAtPath<ParticleSystem>(SpreadEffectAssets.FrontPrefabPath);
+            Assert.That(front, Is.Not.Null, "先运行 ClassroomSceneTools.BuildMainBatch 生成默认光点");
+            AudioClip clip = AudioClip.Create("Test Start", 441, 1, 44100, false);
+            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            try
+            {
+                GameObject root = new GameObject(Festival);
+                SceneManager.MoveGameObjectToScene(root, scene);
+                Assert.That(ClassroomInstaller.Install(root.transform, Festival), Is.True);
+                FestivalClassroom first = root.GetComponentInChildren<FestivalClassroom>();
+                first.FrontEffect = front;
+                first.StartClip = clip;
+
+                Assert.That(ClassroomInstaller.Install(root.transform, Festival), Is.True);
+
+                FestivalClassroom second = root.GetComponentInChildren<FestivalClassroom>();
+                Assert.That(second.FrontEffect, Is.EqualTo(front), "重放教室保留本节日的光点");
+                Assert.That(second.StartClip, Is.EqualTo(clip), "重放教室保留本节日的起头声音");
+            }
+            finally
+            {
+                EditorSceneManager.CloseScene(scene, true);
+                Object.DestroyImmediate(clip);
+            }
+        }
+
         static void CheckScene(Scene scene, string festivalName)
         {
             Transform root = ClassroomInstaller.FindFestivalRoot(scene);

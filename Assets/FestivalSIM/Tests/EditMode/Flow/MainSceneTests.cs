@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using FestivalSIM.Classroom;
+using FestivalSIM.Classroom.EditorTools;
 using FestivalSIM.Flow;
 using FestivalSIM.Flow.EditorTools;
 using FestivalSIM.Interaction;
@@ -59,6 +60,15 @@ namespace FestivalSIM.Tests.EditMode
             SerializedObject serialized = new SerializedObject(flow);
             Assert.That(serialized.FindProperty("_transition").objectReferenceValue, Is.EqualTo(spread), "切换的过渡接到主场景的 ClassroomSpread");
             Assert.That(serialized.FindProperty("_transitionTimeout").floatValue, Is.EqualTo(spread.TimeoutSeconds), "超时由过渡的设置推出来");
+        }
+
+        [Test]
+        public void Transition_HasDefaultEffects()
+        {
+            ClassroomSpread spread = Find<ClassroomSpread>().Single();
+            SerializedObject serialized = new SerializedObject(spread);
+            Assert.That(AssetDatabase.GetAssetPath(serialized.FindProperty("_defaultFrontEffect").objectReferenceValue), Is.EqualTo(SpreadEffectAssets.FrontPrefabPath));
+            Assert.That(AssetDatabase.GetAssetPath(serialized.FindProperty("_palmBurst").objectReferenceValue), Is.EqualTo(SpreadEffectAssets.BurstPrefabPath));
         }
 
         [Test]

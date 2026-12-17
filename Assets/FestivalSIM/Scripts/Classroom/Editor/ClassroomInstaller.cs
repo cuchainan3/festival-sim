@@ -53,9 +53,19 @@ namespace FestivalSIM.Classroom.EditorTools
                 return false;
             }
 
+            // 组员在旧教室物体上配的光点和声音，换教室时带过去
+            ParticleSystem frontEffect = null;
+            AudioClip startClip = null;
             Transform old = root.Find(ObjectName);
             if (old != null)
             {
+                FestivalClassroom oldClassroom = old.GetComponent<FestivalClassroom>();
+                if (oldClassroom != null)
+                {
+                    frontEffect = oldClassroom.FrontEffect;
+                    startClip = oldClassroom.StartClip;
+                }
+
                 UnityEngine.Object.DestroyImmediate(old.gameObject);
             }
 
@@ -63,7 +73,9 @@ namespace FestivalSIM.Classroom.EditorTools
             renderer.transform.SetParent(root, true);
             renderer.transform.SetSiblingIndex(0);
             FestivalClassroom.Configure(renderer);
-            renderer.gameObject.AddComponent<FestivalClassroom>();
+            FestivalClassroom classroom = renderer.gameObject.AddComponent<FestivalClassroom>();
+            classroom.FrontEffect = frontEffect;
+            classroom.StartClip = startClip;
             Debug.Log("[ClassroomInstaller] " + festivalName + " 放了教室 " + asset.name + "（" + asset.SplatCount + " 个高斯）");
             return true;
         }

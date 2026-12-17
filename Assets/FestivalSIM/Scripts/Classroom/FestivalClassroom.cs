@@ -7,6 +7,7 @@ namespace FestivalSIM.Classroom
     /// <summary>
     /// 节日场景里教室物体上的组件：同一物体上的 GsplatRenderer 画这个节日的教室
     /// 教室物体由 ClassroomInstaller 放在节日根物体下面，节日脚本不碰它；插件设置在 Configure 里定
+    /// 组员只改这里的两项：切到本节日时波前的光点、挥手时起头的声音；空着用主场景过渡的默认
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(GsplatRenderer))]
@@ -16,8 +17,26 @@ namespace FestivalSIM.Classroom
         static readonly Vector3 HideCenter = new Vector3(0f, -10000f, 0f);
         const float HideRadius = 0.001f;
 
+        [SerializeField, Tooltip("切到本节日时波前的光点（带粒子系统的预制体）；空着用默认的金色光点")]
+        ParticleSystem _frontEffect;
+
+        [SerializeField, Tooltip("切到本节日时挥手那一刻的声音；空着用默认的（默认也可能没有）")]
+        AudioClip _startClip;
+
         GsplatRenderer _renderer;
         GsplatCutout _hideAll;
+
+        public ParticleSystem FrontEffect
+        {
+            get => _frontEffect;
+            set => _frontEffect = value;
+        }
+
+        public AudioClip StartClip
+        {
+            get => _startClip;
+            set => _startClip = value;
+        }
 
         /// <summary>
         /// 画教室的渲染物体（同一物体上的 GsplatRenderer）

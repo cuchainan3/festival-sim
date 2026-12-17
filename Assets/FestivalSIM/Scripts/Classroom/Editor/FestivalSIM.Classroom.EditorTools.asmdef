@@ -6,7 +6,8 @@
         "FestivalSIM.Flow",
         "FestivalSIM.Flow.EditorTools",
         "FestivalSIM.Splat.EditorTools",
-        "Gsplat"
+        "Gsplat",
+        "Unity.RenderPipelines.Universal.Editor"
     ],
     "includePlatforms": [
         "Editor"

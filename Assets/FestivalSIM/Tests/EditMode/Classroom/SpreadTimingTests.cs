@@ -43,6 +43,23 @@ namespace FestivalSIM.Tests.EditMode
         }
 
         [Test]
+        public void DefaultCurve_StartsSlow_Monotonic_EndsAtOne()
+        {
+            AnimationCurve curve = SpreadTiming.DefaultCurve();
+
+            Assert.That(curve.Evaluate(0f), Is.EqualTo(0f).Within(1e-5f));
+            Assert.That(curve.Evaluate(1f), Is.EqualTo(1f).Within(1e-5f));
+            Assert.That(curve.Evaluate(0.2f), Is.LessThan(0.05f), "前 20% 的时间半径不到 5%，看得清是从手里出来的");
+            float previous = 0f;
+            for (int step = 0; step <= 1000; step++)
+            {
+                float value = curve.Evaluate(step / 1000f);
+                Assert.That(value, Is.GreaterThanOrEqualTo(previous - 1e-6f), "第 " + step + " 步变小了");
+                previous = value;
+            }
+        }
+
+        [Test]
         public void Radius_ZeroDuration_EndsAtOnce_NullCurveIsLinear()
         {
             Assert.That(SpreadTiming.Radius(0f, 0f, 14f, null), Is.EqualTo(14f));
