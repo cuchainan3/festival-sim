@@ -152,11 +152,15 @@ namespace FestivalSIM.Halloween
 
 2. 框架检查你的场景（唯一的根物体、挂着 `FestivalScene`）。不通过就卸掉你的场景，留在原来的节日。
 
-3. 通过后，你的场景成为活动场景，上一个节日收到 `Leaving` 并被卸载。
+3. 通过后，你的场景成为活动场景，上一个节日收到 `Leaving`。
 
-4. 卸载完成后，你的节日收到 **`Entered`**。要等"真正进来"再做的事（放音乐、开始互动）接在这里。`Start` 可能比 `Entered` 早。
+4. **从手掌扩散**：以挥手的手掌为球心，球里是你的节日（教室和你的东西），球外还是上一个节日，约 2.5 秒铺满房间。扩散期间你的东西先看不见，球面扫到它时才显示出来；上一个节日的东西在球面扫到时消失。
 
-切走时：你的节日先收到 **`Leaving`**（这时下一个节日已经加载好），然后场景卸载，物体的 `OnDisable`、`OnDestroy` 随之执行。切换失败时你什么都收不到。
+5. 扩散完，上一个节日被卸载；卸载完成后，你的节日收到 **`Entered`**。要等"真正进来"再做的事（放音乐、开始互动）接在这里。`Start` 比 `Entered` 早两三秒。
+
+切走时：你的节日先收到 **`Leaving`**（这时下一个节日已经加载好），扩散的两三秒里你的场景还在，然后才卸载，物体的 `OnDisable`、`OnDestroy` 随之执行。`Leaving` 之后不要再生成新的物体、不要再开始新的效果。切换失败时你什么都收不到。
+
+扩散只管"看得见的物体"（带 `Renderer` 的：网格、粒子、线等），按物体包围盒的中心算球面是否扫到。它用的是 `Renderer.forceRenderingOff`，不碰 `enabled`：你在 `Start` 里关掉的渲染器，扩散后还是关的；你自己也不要在扩散期间改 `forceRenderingOff`。画布（UI）、灯、声音不跟着扩散，进来时直接有。
 
 `Entered`、`Leaving` 有 C# 事件和 Inspector 里的 `UnityEvent` 两份，不写代码也能在 Inspector 里接。`FestivalScene.IsEntered` 告诉你是不是已经进来了。
 
@@ -164,7 +168,7 @@ namespace FestivalSIM.Halloween
 
 - **暂时不让切走**：把 `FestivalScene.AllowLeave` 设成 false（例如互动进行到一半），完了再设回 true。Inspector 里也能勾。
 
-- **自己发起切换**：`FestivalRuntime.Flow.RequestNext(位置)` 切到下一个，`RequestSwitch("节日名", 位置)` 切到某个节日。"位置"是触发切换的地方（例如手掌），留给以后的过渡效果。返回 false 表示被拒绝，原因在 `LastProblem`。
+- **自己发起切换**：`FestivalRuntime.Flow.RequestNext(位置)` 切到下一个，`RequestSwitch("节日名", 位置)` 切到某个节日。"位置"是触发切换的地方（例如手掌），扩散从这里开始。返回 false 表示被拒绝，原因在 `LastProblem`。
 
 - 这些情况会被拒绝：正在切换、当前节日不让切走、目标就是当前节日、顺序里没有这个名字。
 
