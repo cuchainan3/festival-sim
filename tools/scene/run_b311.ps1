@@ -771,12 +771,17 @@ function Invoke-StyledReview {
             (Join-Path $PSScriptRoot 'check_b311.py'), 'review', '--config', $Config, '--review-dir', $out, '--dataset', $DatasetDir)
         foreach ($spec in $Run.Views) {
             $result = if ($spec.Number -eq '2') { 'stylize_check2.json' } else { 'stylize_check.json' }
-            Invoke-Native -FilePath $ScenePython -ArgumentList @(
+            $arguments = @(
                 (Join-Path $PSScriptRoot 'check_b311.py'), 'stylize', '--config', $Config,
                 '--styled-ply', $styledPly, '--daily-ply', $DailyPly,
                 '--painting', $spec.Painting, '--daily-ref', (Join-Path $spec.ViewDir 'ref_render.png'),
                 '--styled-ref', (Join-Path $out "$($spec.Prefix)\ref_render.png"), '--daily-depth', $dailyDepth,
                 '--styled-depth', (Join-Path $out 'ring_depth.npz'), '--output', (Join-Path $out $result))
+            # 拼好的：每个参考视角里都有一部分取自另一份，参考图的 PSNR 只记不判（两份各自复核时已判过）
+            if ($Run.Kind -eq 'merged') {
+                $arguments += '--gain-report-only'
+            }
+            Invoke-Native -FilePath $ScenePython -ArgumentList $arguments
         }
         Join-Path $out 'ring_overview.jpg'
     }

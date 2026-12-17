@@ -125,7 +125,7 @@
       - ReGS 从日常版检查点开始风格化，输出在 `output\regs\b311_<节日小写>\`；参考视角和缩好的参考图在它的 `ref_input\`（ReGS 从参考图所在的目录读参考视角）。
     - `run_b311.ps1 -Step styled-review -Festival <同上>`：输出在 `review\b311_<节日小写>\`：环视图和总览、`ring_depth.npz`、`ref_painting.png`（参考图）、`ref_before.png`、`ref_after.png`（参考视角上风格化前后）、`stylize_check.json`。查高斯数涨了多少、参考视角上是否比风格化前明显接近参考图、环视相机下的深度和日常版是否一致（日常版的深度第一次时渲染到 `review\b311\ring_depth.npz`）。
     - 第二个参考视角（补第一张没看到的那一侧）：第二张参考图放进 `data\refs\b311\<节日小写>_2\`，`stylize` 和 `styled-review` 加 `-View 2`。ReGS 用的参考视角在 `data\refs\b311\regs_ref2\`，输出名在节日后加 `_v2`（`output\regs\b311_<节日小写>_v2\`、`review\b311_<节日小写>_v2\`）；复核目录里这个视角的文件以 `ref2` 开头，结果是 `stylize_check2.json`。
-    - `run_b311.ps1 -Step merge -Festival <同上>`：两个视角都风格化过以后，按位置拼成一份到 `output\regs\b311_<节日小写>_merged\`（`merge.json` 记两边各取了多少、分界在哪两个偏航角），再出环视图、按两个参考视角各查一次，到 `review\b311_<节日小写>_merged\`。分界是过记号的一条竖直平面，环视图里朝分界那两个方向的图能看到接缝。
+    - `run_b311.ps1 -Step merge -Festival <同上>`：两个视角都风格化过以后，按位置拼成一份到 `output\regs\b311_<节日小写>_merged\`（`merge.json` 记两边各取了多少、分界在哪两个偏航角），再出环视图、按两个参考视角各查一次，到 `review\b311_<节日小写>_merged\`。每个参考视角里都有一部分取自另一份、本来就不照这张参考图，所以拼好的结果上参考图的 PSNR 只记不判（两份各自 `styled-review` 时已判过），只判高斯数和深度。分界是过记号的一条竖直平面，环视图里朝分界那两个方向的图能看到接缝。
     - `-Iterations N` 不是 `b311.json` 的值时算试跑，目录名后加 `_it<N>`；`-Festival smoke` 是阶段 1 用试验参考图跑通用的（第二张试验图在 `smoke_2\`）。
     - 对照实验：`-DensifyUntil N` 改加密截止（目录名加 `_du<N>`）；`-TrainDataset <目录>` 换训练用的数据集（`data\b311` 下带 `sparse\0` 的目录，图片仍读 `dataset\images_2`）；`-RunTag <后缀>` 给目录名加后缀。复核和拼接时给同样的 `-Iterations`、`-DensifyUntil`、`-RunTag`。
 

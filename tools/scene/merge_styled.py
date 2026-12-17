@@ -93,6 +93,8 @@ def main():
 
     keep_a = side_a(data_a)
     keep_b = ~side_a(data_b)
+    if not keep_a.any() or not keep_b.any():
+        raise RuntimeError(f'有一份一个高斯也没取到（{int(keep_a.sum())}、{int(keep_b.sum())}），两个参考视角的朝向可能填反或几乎一样')
     merged = np.concatenate([data_a[keep_a], data_b[keep_b]])
     write_ply(args.out_ply, header_a, merged)
 

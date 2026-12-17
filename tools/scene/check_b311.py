@@ -40,8 +40,9 @@
         写叠图并失败，除非加了 --reviewed（你看过叠图、同意）。通过时把缩好的图写成 <out-dir>\\painting.png
     python check_b311.py stylize --config b311.json --styled-ply <风格化的 .ply> --daily-ply <日常版的 .ply>
             --painting <ref_input\\painting.png> --daily-ref <日常版的参考视角渲染> --styled-ref <风格化后的参考视角渲染>
-            --daily-depth <日常版的 ring_depth.npz> --styled-depth <风格化后的 ring_depth.npz> --output <结果 json>
-        高斯数增长不超过上限；参考视角上风格化后比风格化前更接近参考图；环视图相机下的深度和日常版一致
+            --daily-depth <日常版的 ring_depth.npz> --styled-depth <风格化后的 ring_depth.npz> --output <结果 json> [--gain-report-only]
+        高斯数增长不超过上限；参考视角上风格化后比风格化前更接近参考图；环视图相机下的深度和日常版一致。
+        --gain-report-only 用于拼好的结果：参考视角里有一部分取自另一份、本来就不照这张参考图，PSNR 只记不判（两份各自复核时已判过）
 通过时最后一行打印 CHECK_B311_OK；失败以非零退出码结束。
 """
 
@@ -676,9 +677,13 @@ def check_stylize(args):
     if (painting.shape[1], painting.shape[0]) != size:
         painting = cv2.resize(painting, size, interpolation=cv2.INTER_AREA)
     before, after = psnr(painting, daily_ref), psnr(painting, styled_ref)
-    print(f'参考视角和参考图的 PSNR：风格化前 {before:.2f} dB，风格化后 {after:.2f} dB（至少高 {options["min_ref_gain_db"]} dB）')
-    if after - before < options['min_ref_gain_db']:
-        problems.append(f'参考视角上只比风格化前高 {after - before:.2f} dB')
+    if args.gain_report_only:
+        # 拼好的结果：参考视角里属于另一份的那部分本来就不照这张参考图，只记下、不判
+        print(f'参考视角和参考图的 PSNR：风格化前 {before:.2f} dB，风格化后 {after:.2f} dB（拼好的结果只记不判）')
+    else:
+        print(f'参考视角和参考图的 PSNR：风格化前 {before:.2f} dB，风格化后 {after:.2f} dB（至少高 {options["min_ref_gain_db"]} dB）')
+        if after - before < options['min_ref_gain_db']:
+            problems.append(f'参考视角上只比风格化前高 {after - before:.2f} dB')
 
     # 几何：环视图相机下的深度，日常版有深度（> 0.1 米）的像素上算相对误差
     daily_depth, styled_depth = np.load(args.daily_depth), np.load(args.styled_depth)
@@ -783,6 +788,7 @@ def main():
     stylize.add_argument('--daily-depth', required=True)
     stylize.add_argument('--styled-depth', required=True)
     stylize.add_argument('--output', required=True)
+    stylize.add_argument('--gain-report-only', action='store_true')
     args = parser.parse_args()
     if args.command == 'frames':
         check_frames(args)
