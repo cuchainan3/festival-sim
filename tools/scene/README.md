@@ -30,12 +30,13 @@
 | `image_metrics.py` | 几个图像度量：清晰度（拉普拉斯方差）、边缘图、相关系数、两张边缘图之间的整体和分块平移；抽帧、参考视角核对、参考图对齐共用 |
 | `setup_colmap.ps1` | 下载 COLMAP 和词汇树、核对哈希、解压到数据目录的 `tools\`；`-Probe` 用几帧走一遍 COLMAP 全流程 |
 | `b311.json` | B311 的参数：抽帧（原片子目录、段数、锚帧时长、窗口、JPEG 质量、内存预算）、COLMAP 和筛配对、轨迹、各步检查的门槛、对齐、候选、训练、环视图、参考视角、风格化（`stylize`：分辨率、迭代次数、加密、检查的门槛） |
-| `run_b311.ps1` | 跑 B311 流程的一步（`frames`、`sfm`、`refine`、`align`、`candidates`、`3dgs-all`、`prune`、`3dgs`、`review`、`ref`，节日风格化 `stylize`、`styled-review`），每步按退出码、产物和结束标记判断成败 |
+| `run_b311.ps1` | 跑 B311 流程的一步（`frames`、`sfm`、`refine`、`align`、`candidates`、`3dgs-all`、`prune`、`3dgs`、`review`、`ref`，节日风格化 `stylize`、`styled-review`、`merge`），每步按退出码、产物和结束标记判断成败 |
 | `extract_frames.py` | 由 `run_b311.ps1` 调用：从原片挑帧；`measure-load` 按 3DGS 的载入方式量每帧内存；`half` 给训练缩一半的图 |
 | `filter_pairs.py` | 由 `run_b311.ps1 -Step sfm` 调用：建模前筛掉配错的对（画面转了半圈才配上的、和骨架模型对不上的）；`self-test` 自测 |
 | `trajectory.py` | 由 `run_b311.ps1 -Step refine` 调用：按每段的相机轨迹找摆错位置的帧，列成删除名单；`self-test` 自测 |
 | `align_world.py` | 由 `run_b311.ps1 -Step align` 调用：算把 COLMAP 模型摆进教室世界坐标的相似变换，写变换文件、`alignment.json` 和俯视图；`self-test` 子命令用造出来的教室自测 |
 | `ref_candidates.py` | 由 `run_b311.ps1 -Step candidates` 调用：参考视角候选的打分、筛选和缩略图 |
+| `merge_styled.py` | 由 `run_b311.ps1 -Step merge` 调用：两个参考视角各自风格化的 `.ply` 按位置拼成一份（以记号为中心，高斯的水平方向离哪个参考视角的朝向近就取哪一份），写分边的统计 |
 | `render_views.py` | 由 `run_b311.ps1` 的 `prune`、`3dgs`、`review`、`ref` 调用，在原版 3DGS 工作副本里渲染训练结果：按每张帧自己的相机逐帧打分（`score`）；记号处的环视图（`ring`）；导出参考视角的原图、渲染图、相机参数和边缘叠图（`ref`）；环视相机下的深度（`depth`，风格化前后比几何）。原版 3DGS 的结果和 ReGS 只有基础颜色的结果都认 |
 | `colmap_model.py` | 读 COLMAP 的文本模型（相机、图像、三维点），四元数转旋转、相机中心 |
 | `check_b311.py` | 检查 B311 每一步的产物：抽帧（`frames`）、COLMAP 试跑（`probe`）、建模（`sfm`）、弱帧名单（`weak`）、平差（`refine`）、对齐（`align`）、数据集（`dataset`，在原版 3DGS 工作副本里读）、环视图（`review`）、参考视角（`ref`）；风格化用的参考视角（`regs-ref`）、组员的参考图（`painting`）、风格化的结果（`stylize`） |
@@ -123,8 +124,10 @@
       - 再查对齐后的图：尺寸要是照片（3826×2137）的整数分之一；缩到训练尺寸后整体和分块都不能挪动；轮廓和照片差得多时停下，叠图在 `output\regs\b311_<节日小写>\ref_input\painting_edges.png`（红是参考图的边缘、绿是照片的），看过没问题加 `-PaintingReviewed -Force` 重跑。
       - ReGS 从日常版检查点开始风格化，输出在 `output\regs\b311_<节日小写>\`；参考视角和缩好的参考图在它的 `ref_input\`（ReGS 从参考图所在的目录读参考视角）。
     - `run_b311.ps1 -Step styled-review -Festival <同上>`：输出在 `review\b311_<节日小写>\`：环视图和总览、`ring_depth.npz`、`ref_painting.png`（参考图）、`ref_before.png`、`ref_after.png`（参考视角上风格化前后）、`stylize_check.json`。查高斯数涨了多少、参考视角上是否比风格化前明显接近参考图、环视相机下的深度和日常版是否一致（日常版的深度第一次时渲染到 `review\b311\ring_depth.npz`）。
-    - `-Iterations N` 不是 `b311.json` 的值时算试跑，目录名后加 `_it<N>`；`-Festival smoke` 是阶段 1 用试验参考图跑通用的。
-    - 对照实验：`-DensifyUntil N` 改加密截止（目录名加 `_du<N>`）；`-TrainDataset <目录>` 换训练用的数据集（`data\b311` 下带 `sparse\0` 的目录，图片仍读 `dataset\images_2`）；`-RunTag <后缀>` 给目录名加后缀。复核时给同样的 `-Iterations`、`-DensifyUntil`、`-RunTag`。
+    - 第二个参考视角（补第一张没看到的那一侧）：第二张参考图放进 `data\refs\b311\<节日小写>_2\`，`stylize` 和 `styled-review` 加 `-View 2`。ReGS 用的参考视角在 `data\refs\b311\regs_ref2\`，输出名在节日后加 `_v2`（`output\regs\b311_<节日小写>_v2\`、`review\b311_<节日小写>_v2\`）；复核目录里这个视角的文件以 `ref2` 开头，结果是 `stylize_check2.json`。
+    - `run_b311.ps1 -Step merge -Festival <同上>`：两个视角都风格化过以后，按位置拼成一份到 `output\regs\b311_<节日小写>_merged\`（`merge.json` 记两边各取了多少、分界在哪两个偏航角），再出环视图、按两个参考视角各查一次，到 `review\b311_<节日小写>_merged\`。分界是过记号的一条竖直平面，环视图里朝分界那两个方向的图能看到接缝。
+    - `-Iterations N` 不是 `b311.json` 的值时算试跑，目录名后加 `_it<N>`；`-Festival smoke` 是阶段 1 用试验参考图跑通用的（第二张试验图在 `smoke_2\`）。
+    - 对照实验：`-DensifyUntil N` 改加密截止（目录名加 `_du<N>`）；`-TrainDataset <目录>` 换训练用的数据集（`data\b311` 下带 `sparse\0` 的目录，图片仍读 `dataset\images_2`）；`-RunTag <后缀>` 给目录名加后缀。复核和拼接时给同样的 `-Iterations`、`-DensifyUntil`、`-RunTag`。
 
 已有输出时这几步都要加 `-Force` 才重跑（候选和环视图每次都重建）。
 

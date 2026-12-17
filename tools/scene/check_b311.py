@@ -30,8 +30,8 @@
         四个文件齐、帧是 reference.frame 那张；原图和数据集里的一样，渲染图和 images_2 同尺寸，
         两者的边缘相关不低于 min_edge_corr，且和 ref_camera.json 里记的相符
     python check_b311.py regs-ref --config b311.json --ref-dir <regs_ref> --view-dir <refs\\b311\\view> --dataset <数据集>
-            --checkpoint <日常版检查点>
-        风格化用的参考视角（make_ref_view.py frame 的输出）：三个文件齐、帧是 reference.frame 那张、宽高等于训练尺寸
+            --checkpoint <日常版检查点> [--frame <帧名>]
+        风格化用的参考视角（make_ref_view.py frame 的输出）：三个文件齐、帧是 --frame（默认 reference.frame）那张、宽高等于训练尺寸
         （images_2 按 stylize.resolution 缩小）、检查点没换过；ref_view.png 和导出参考视角时的渲染图边缘相关达标
     python check_b311.py painting --config b311.json --painting <参考图> --photo <ref_photo.jpg> --ref-dir <regs_ref>
             --out-dir <本次运行的 ref_input> [--reviewed]
@@ -549,9 +549,9 @@ def check_regs_ref(args):
     with open(os.path.join(args.ref_dir, 'ref_view.json'), encoding='utf-8') as stream:
         info = json.load(stream)
     problems = []
-    frame = options['reference']['frame']
+    frame = args.frame or options['reference']['frame']
     if info['frame'] != frame:
-        problems.append(f'参考视角是 {info["frame"]}，b311.json 里填的是 {frame}')
+        problems.append(f'参考视角是 {info["frame"]}，要的是 {frame}')
     resolution = int(options['stylize']['resolution'])
     if info['resolution'] != resolution:
         problems.append(f'参考视角按 -r {info["resolution"]} 建的，b311.json 里是 {resolution}')
@@ -765,6 +765,7 @@ def main():
     regs_ref.add_argument('--view-dir', required=True)
     regs_ref.add_argument('--dataset', required=True)
     regs_ref.add_argument('--checkpoint', required=True)
+    regs_ref.add_argument('--frame', help='参考视角的帧名（默认 reference.frame；第二个参考视角给 reference.frame2）')
     painting = sub.add_parser('painting')
     painting.add_argument('--config', required=True)
     painting.add_argument('--painting', required=True)
