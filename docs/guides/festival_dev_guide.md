@@ -12,7 +12,7 @@
 
 - **每个节日一个代码目录** `Assets/FestivalSIM/Scripts/<节日名>/`，有自己的程序集定义 `FestivalSIM.<节日名>.asmdef`，命名空间写 `FestivalSIM.<节日名>`。
 
-- 现在有两个起步用的节日：`Daily`（日常教室，现在是占位的地面和课桌，以后换成 B311 教室的 3DGS）、`Sample`（示例，见下面"示例节日"）。
+- 现在的顺序是 `Daily`（日常教室）、`Christmas`、`Halloween`、`SpringFestival`。后三个是工具建好的空场景（根物体、灯、教室），由做节日的同学往里做；它们还没有代码目录，要写代码时打开那个场景，菜单 **FestivalSIM → 给当前节日建代码目录**。示例 `Sample` 在 `Scenes/Dev/`，不在顺序里（见下面"示例节日"）。
 
 ## 新建一个节日
 
@@ -44,7 +44,7 @@
 
 ## 节日场景的约定
 
-框架只要求这几条，结构检查会查前三条：
+框架只要求这几条，结构检查会查第 1、2、3、5 条：
 
 1. **所有东西放在唯一的根物体下面**（就是挂 `FestivalScene` 的那个）。场景里不要有第二个根物体。
 
@@ -52,11 +52,13 @@
 
 3. **`Scenes/Festivals/` 里只放顺序里的节日。** 试验用的场景放别处。改了节日场景的名字或挪了位置，要跟着改 `FestivalSequence.asset` 里的路径。
 
-4. **灯和天空盒由节日自己管**：主场景不放灯，切到哪个节日，光照就跟着那个节日的场景。
+4. **灯由节日自己管**：主场景不放灯，切到哪个节日，光照就跟着那个节日的场景。主场景的相机是黑背景（3DGS 教室在黑底上训练），节日的天空盒不显示。
 
-5. **运行时生成的物体**挂到根物体下面，或者等 `Entered` 之后再生成；不要用 `DontDestroyOnLoad`。原因见下面"先后"。
+5. **教室由工具放，不要动它**：每个节日场景的根物体下有一个 `Classroom` 物体，是这个节日那份 3DGS 教室（菜单 **FestivalSIM → 给当前节日场景放教室** 放的）。不要改、删、挪它，也不要往它下面放东西；你的东西照常放在根物体下面，对着教室摆。没解压教室的压缩包时，`Classroom` 物体在、但看不到教室，不影响别的。
 
-6. **麦克风只由框架打开**，节日里不要自己调 `Microphone.Start`，用 `FestivalRuntime.Microphone` 读。
+6. **运行时生成的物体**挂到根物体下面，或者等 `Entered` 之后再生成；不要用 `DontDestroyOnLoad`。原因见下面"先后"。
+
+7. **麦克风只由框架打开**，节日里不要自己调 `Microphone.Start`，用 `FestivalRuntime.Microphone` 读。
 
 ## 拿框架的数据
 
@@ -170,13 +172,13 @@ namespace FestivalSIM.Halloween
 
 ## 示例节日 Sample
 
-`Scenes/Festivals/Sample.unity` 和 `Scripts/Sample/` 演示两件事：
+`Scenes/Dev/Sample.unity` 和 `Scripts/Sample/` 演示两件事（它不在顺序里，要看就打开它按 Play）：
 
 - `SampleStatusDisplay`：从 `FestivalRuntime` 读手在不在、麦克风电平，显示在状态牌上。
 
 - `SampleLeaveLock`：进入后 3 秒内不让切走，演示 `Entered` 和 `AllowLeave`。
 
-`Daily`、`Sample` 两个场景由工具生成（菜单 **FestivalSIM → 生成起步节日**），重新生成会覆盖，不要在这两个场景里做自己的东西。
+`Daily`、`Sample` 两个场景由工具生成（菜单 **FestivalSIM → 生成起步节日（Daily 放教室、Sample）**），重新生成会覆盖，不要在这两个场景里做自己的东西。
 
 ## 自己跑结构检查
 
@@ -186,9 +188,9 @@ namespace FestivalSIM.Halloween
 
 这两样太大，不进仓库，在群里发压缩包。包里的路径都从项目根目录（有 `Assets` 文件夹的那一层）算起，解压到项目根目录就落到对的位置。两个位置 Git 都不管：不会被提交，pull 也不会覆盖。
 
-- **3DGS 教室** `B311_splat.zip`（约 0.8 GB）：先关掉 Unity 再解压。解压后是 `Assets/FestivalSIM/GaussianSplats/B311/B311.ply` 和几个 `.meta`。打开 Unity 等它导入，第一次要等一会儿；打开 `Scenes/Dev/B311Viewer.unity` 能看到教室就对了。
+- **3DGS 教室** `B311_splat.zip`（约 0.8 GB）：先关掉 Unity 再解压。解压后是 `Assets/FestivalSIM/GaussianSplats/B311/B311.ply` 和几个 `.meta`。打开 Unity 等它导入，第一次要等一会儿；打开 `Scenes/Festivals/Daily.unity` 能看到教室就对了。
 
-- **节日版的教室**，例如圣诞版 `B311Christmas_splat.zip`（约 190 MB）：放法同上，解压后是 `Assets/FestivalSIM/GaussianSplats/B311Christmas/`；打开 `Scenes/Dev/B311Viewer_Christmas.unity` 看。节日版和日常版在同一套坐标里，摆在原点、不转不缩放就对齐。参考图只画了站在记号上面对标志物时左手边那一侧，画里的具体装饰只在那一侧，其余方向只是换了色调。
+- **节日版的教室**，例如圣诞版 `B311Christmas_splat.zip`（约 190 MB）：放法同上，解压后是 `Assets/FestivalSIM/GaussianSplats/B311Christmas/`；打开 `Scenes/Festivals/Christmas.unity` 就能看到圣诞版的教室，对着它摆你的东西。节日版和日常版在同一套坐标里。每个节日有前后两张参考图，两份结果拼成一份，拼好的版本出来后会再发。
 
 - **不要自己把 .ply 拖进 Unity 重新导入，也不要删 .meta**：场景按 .meta 里的编号（guid）找教室，重新导入编号会变，场景里的教室就丢了。出了新版本（例如风格化后的）会再发，整个文件夹替换。
 
@@ -211,4 +213,4 @@ namespace FestivalSIM.Halloween
 
 - 不要在 Editor 里改 `Main.unity`；要改主场景，告诉负责框架的同学。
 
-- 不要先各自往节日里摆教室：几个节日的教室怎样放在同一个位置，等教室的 3DGS 做好后统一定。
+- 不要动节日场景里的 `Classroom` 物体（见"节日场景的约定"第 5 条）。
