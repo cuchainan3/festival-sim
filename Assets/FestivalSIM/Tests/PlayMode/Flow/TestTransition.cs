@@ -20,6 +20,7 @@ namespace FestivalSIM.Tests.PlayMode
 
         public Behaviour Mode = Behaviour.FinishAfterFrames;
         public int Frames = 5;
+        public float Timeout = 10f;
         public Func<string> Probe;
         public readonly List<string> Calls = new List<string>();
         public Action<int> LastFinished;
@@ -48,6 +49,8 @@ namespace FestivalSIM.Tests.PlayMode
                     break;
             }
         }
+
+        public override float TimeoutSeconds => Timeout;
 
         public override void Cancel(int id)
         {

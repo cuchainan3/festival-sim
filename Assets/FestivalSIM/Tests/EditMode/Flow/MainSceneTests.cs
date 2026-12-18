@@ -5,6 +5,7 @@ using FestivalSIM.Classroom.EditorTools;
 using FestivalSIM.Flow;
 using FestivalSIM.Flow.EditorTools;
 using FestivalSIM.Interaction;
+using FestivalSIM.Interaction.EditorTools;
 using FestivalSIM.Interaction.Toolkit;
 using NUnit.Framework;
 using Unity.XR.CoreUtils;
@@ -59,16 +60,26 @@ namespace FestivalSIM.Tests.EditMode
             ClassroomSpread spread = Find<ClassroomSpread>().Single();
             SerializedObject serialized = new SerializedObject(flow);
             Assert.That(serialized.FindProperty("_transition").objectReferenceValue, Is.EqualTo(spread), "切换的过渡接到主场景的 ClassroomSpread");
-            Assert.That(serialized.FindProperty("_transitionTimeout").floatValue, Is.EqualTo(spread.TimeoutSeconds), "超时由过渡的设置推出来");
+            Assert.That(serialized.FindProperty("_transitionTimeout"), Is.Null, "超时不存进场景，由过渡按设置自己报");
         }
 
         [Test]
-        public void Transition_HasDefaultEffects()
+        public void Transition_UsesSettingsAsset_WithDefaultEffects()
         {
             ClassroomSpread spread = Find<ClassroomSpread>().Single();
-            SerializedObject serialized = new SerializedObject(spread);
+            Object settings = new SerializedObject(spread).FindProperty("_settings").objectReferenceValue;
+            Assert.That(AssetDatabase.GetAssetPath(settings), Is.EqualTo(SpreadEffectAssets.SettingsPath), "主场景的过渡引用切换效果设置资产");
+            SerializedObject serialized = new SerializedObject(settings);
             Assert.That(AssetDatabase.GetAssetPath(serialized.FindProperty("_defaultFrontEffect").objectReferenceValue), Is.EqualTo(SpreadEffectAssets.FrontPrefabPath));
             Assert.That(AssetDatabase.GetAssetPath(serialized.FindProperty("_palmBurst").objectReferenceValue), Is.EqualTo(SpreadEffectAssets.BurstPrefabPath));
+        }
+
+        [Test]
+        public void WaveDetector_UsesSettingsAsset()
+        {
+            WaveDetector wave = Find<WaveDetector>().Single();
+            Object settings = new SerializedObject(wave).FindProperty("_settings").objectReferenceValue;
+            Assert.That(AssetDatabase.GetAssetPath(settings), Is.EqualTo(WaveSettingsAsset.Path), "主场景的挥手判断引用挥手设置资产");
         }
 
         [Test]

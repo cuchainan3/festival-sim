@@ -7,7 +7,7 @@ using Object = UnityEngine.Object;
 namespace FestivalSIM.Classroom.EditorTools
 {
     /// <summary>
-    /// 过渡默认的光点素材：波前的金色光点、挥手时手掌处的一团光，各一份材质和预制体
+    /// 过渡的默认素材和参数：波前的金色光点、挥手时手掌处的一团光（各一份材质和预制体），切换效果设置资产
     /// 不在才建，已有的不覆盖（在 Editor 里调过的保留）；材质要找 URP 的粒子着色器，在带显卡的批处理或 Editor 里跑
     /// 用普通的透明混合，不用叠加：教室的墙面、地面很亮，叠加的光点在上面几乎看不出来
     /// </summary>
@@ -17,6 +17,7 @@ namespace FestivalSIM.Classroom.EditorTools
         public const string BurstMaterialPath = "Assets/FestivalSIM/Materials/Classroom/PalmBurst.mat";
         public const string FrontPrefabPath = "Assets/FestivalSIM/Prefabs/Classroom/FrontSparkle.prefab";
         public const string BurstPrefabPath = "Assets/FestivalSIM/Prefabs/Classroom/PalmBurst.prefab";
+        public const string SettingsPath = "Assets/FestivalSIM/ScriptableObjects/SpreadSettings.asset";
 
         /// <summary>
         /// 手掌处的光也画在两份教室之上（手和眼睛之间基本没有别的东西）
@@ -39,6 +40,26 @@ namespace FestivalSIM.Classroom.EditorTools
         public static ParticleSystem PalmBurst()
         {
             return EnsurePrefab(BurstPrefabPath, () => BuildBurst(EnsureMaterial(BurstMaterialPath, BurstRenderQueue)));
+        }
+
+        /// <summary>
+        /// 切换效果设置资产：不在才建（接上默认光点和手掌处的光），已有的原样返回，人改过的值不动
+        /// </summary>
+        public static SpreadSettings Settings()
+        {
+            SpreadSettings existing = AssetDatabase.LoadAssetAtPath<SpreadSettings>(SettingsPath);
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            SpreadSettings settings = ScriptableObject.CreateInstance<SpreadSettings>();
+            SceneBuildUtility.EnsureFolder(System.IO.Path.GetDirectoryName(SettingsPath).Replace('\\', '/'));
+            AssetDatabase.CreateAsset(settings, SettingsPath);
+            SceneBuildUtility.SetReference(settings, "_defaultFrontEffect", FrontSparkle());
+            SceneBuildUtility.SetReference(settings, "_palmBurst", PalmBurst());
+            AssetDatabase.SaveAssets();
+            return settings;
         }
 
         static ParticleSystem EnsurePrefab(string path, Func<GameObject> build)

@@ -18,12 +18,12 @@ namespace FestivalSIM.Interaction.Core
         public const int DefaultStrokesPerWave = 2;
         public const float DefaultCooldownSeconds = 1.5f;
 
-        readonly float _strokeDistance;
-        readonly float _maxStrokeSeconds;
-        readonly float _maxPauseSeconds;
-        readonly float _reversalDistance;
-        readonly int _strokesPerWave;
-        readonly float _cooldownSeconds;
+        float _strokeDistance;
+        float _maxStrokeSeconds;
+        float _maxPauseSeconds;
+        float _reversalDistance;
+        int _strokesPerWave;
+        float _cooldownSeconds;
 
         bool _active;
         int _direction;
@@ -39,17 +39,7 @@ namespace FestivalSIM.Interaction.Core
 
         public WaveRecognizer(float strokeDistance, float maxStrokeSeconds, float maxPauseSeconds, float reversalDistance, int strokesPerWave, float cooldownSeconds)
         {
-            if (!(strokeDistance > 0f) || !(maxStrokeSeconds > 0f) || !(maxPauseSeconds >= 0f) || !(reversalDistance > 0f) || strokesPerWave < 1 || cooldownSeconds < 0f)
-            {
-                throw new ArgumentOutOfRangeException(nameof(strokeDistance), "距离、时长要大于 0，停顿不能为负，下数至少 1，冷却不能为负");
-            }
-
-            _strokeDistance = strokeDistance;
-            _maxStrokeSeconds = maxStrokeSeconds;
-            _maxPauseSeconds = maxPauseSeconds;
-            _reversalDistance = reversalDistance;
-            _strokesPerWave = strokesPerWave;
-            _cooldownSeconds = cooldownSeconds;
+            Configure(strokeDistance, maxStrokeSeconds, maxPauseSeconds, reversalDistance, strokesPerWave, cooldownSeconds);
         }
 
         /// <summary>
@@ -67,6 +57,24 @@ namespace FestivalSIM.Interaction.Core
         public WaveRecognizer()
             : this(DefaultStrokeDistance, DefaultMaxStrokeSeconds, DefaultMaxPauseSeconds, DefaultReversalDistance, DefaultStrokesPerWave, DefaultCooldownSeconds)
         {
+        }
+
+        /// <summary>
+        /// 换阈值，不清掉正在数的下数和冷却；参数和构造函数一样
+        /// </summary>
+        public void Configure(float strokeDistance, float maxStrokeSeconds, float maxPauseSeconds, float reversalDistance, int strokesPerWave, float cooldownSeconds)
+        {
+            if (!(strokeDistance > 0f) || !(maxStrokeSeconds > 0f) || !(maxPauseSeconds >= 0f) || !(reversalDistance > 0f) || strokesPerWave < 1 || cooldownSeconds < 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(strokeDistance), "距离、时长要大于 0，停顿不能为负，下数至少 1，冷却不能为负");
+            }
+
+            _strokeDistance = strokeDistance;
+            _maxStrokeSeconds = maxStrokeSeconds;
+            _maxPauseSeconds = maxPauseSeconds;
+            _reversalDistance = reversalDistance;
+            _strokesPerWave = strokesPerWave;
+            _cooldownSeconds = cooldownSeconds;
         }
 
         /// <summary>

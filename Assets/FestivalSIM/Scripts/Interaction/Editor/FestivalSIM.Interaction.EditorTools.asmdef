@@ -3,6 +3,7 @@
     "rootNamespace": "FestivalSIM.Interaction.EditorTools",
     "references": [
         "FestivalSIM.Interaction.Core",
+        "FestivalSIM.Interaction",
         "Unity.XR.CoreUtils",
         "Unity.XR.Interaction.Toolkit"
     ],

@@ -77,7 +77,7 @@ namespace FestivalSIM.Classroom.EditorTools
             SceneBuildUtility.RunBatch(CreateFestivalScenes);
         }
 
-        // 3DGS 和 ReGS 都在黑色背景上训练，教室的缝隙、窗外露出的也用黑色；切换时从手掌扩散的过渡接到 FestivalFlow 上，配默认的光点
+        // 3DGS 和 ReGS 都在黑色背景上训练，教室的缝隙、窗外露出的也用黑色；切换时从手掌扩散的过渡接到 FestivalFlow 上，参数在切换效果设置资产里
         static void BuildMainScene()
         {
             Scene scene = MainSceneBuilder.CreateScene();
@@ -85,9 +85,8 @@ namespace FestivalSIM.Classroom.EditorTools
             GameObject spreadObject = new GameObject("Classroom Spread");
             SceneManager.MoveGameObjectToScene(spreadObject, scene);
             ClassroomSpread spread = spreadObject.AddComponent<ClassroomSpread>();
-            SceneBuildUtility.SetReference(spread, "_defaultFrontEffect", SpreadEffectAssets.FrontSparkle());
-            SceneBuildUtility.SetReference(spread, "_palmBurst", SpreadEffectAssets.PalmBurst());
-            MainSceneBuilder.ConnectTransition(scene, spread, spread.TimeoutSeconds);
+            SceneBuildUtility.SetReference(spread, "_settings", SpreadEffectAssets.Settings());
+            MainSceneBuilder.ConnectTransition(scene, spread);
             MainSceneBuilder.Save(scene);
         }
 

@@ -23,11 +23,8 @@ namespace FestivalSIM.Flow
         [SerializeField, Tooltip("节日的切换顺序")]
         FestivalSequence _sequence;
 
-        [SerializeField, Tooltip("切换时在旧节日 Leaving 之后、卸载之前播放的过渡；不接时直接换")]
+        [SerializeField, Tooltip("切换时在旧节日 Leaving 之后、卸载之前播放的过渡；不接时直接换。超时由过渡自己报（TimeoutSeconds）")]
         SwitchTransition _transition;
-
-        [SerializeField, Tooltip("过渡超过这么多秒还没做完就取消，照常往下走")]
-        float _transitionTimeout = 10f;
 
         readonly List<GameObject> _roots = new List<GameObject>();
         FlowSession _session;
@@ -223,7 +220,7 @@ namespace FestivalSIM.Flow
                 _onTransitionFinished = OnTransitionFinished;
             }
 
-            _transitionTimer = StartCoroutine(TransitionTimeout(id));
+            _transitionTimer = StartCoroutine(TransitionTimeout(id, _transition.TimeoutSeconds));
             try
             {
                 _transition.Play(id, _current, _incoming, _switchOrigin, _onTransitionFinished);
@@ -246,13 +243,13 @@ namespace FestivalSIM.Flow
             Execute(_session.OnTransitionFinished());
         }
 
-        IEnumerator TransitionTimeout(int id)
+        IEnumerator TransitionTimeout(int id, float seconds)
         {
-            yield return new WaitForSecondsRealtime(_transitionTimeout);
+            yield return new WaitForSecondsRealtime(seconds);
             _transitionTimer = null;
             if (id == _transitionId && _session.IsPlayingTransition)
             {
-                Debug.LogWarning("[FestivalFlow] 过渡 " + _transitionTimeout + " 秒还没做完，取消，照常往下走", this);
+                Debug.LogWarning("[FestivalFlow] 过渡 " + seconds + " 秒还没做完，取消，照常往下走", this);
                 AbandonTransition(id);
             }
         }

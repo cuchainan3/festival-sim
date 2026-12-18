@@ -153,11 +153,11 @@ namespace FestivalSIM.Tests.PlayMode
             hostObject.SetActive(false);
             rig.Transition = hostObject.AddComponent<TestTransition>();
             rig.Transition.Mode = mode;
+            rig.Transition.Timeout = timeout;
             rig.Flow = hostObject.AddComponent<FestivalFlow>();
             SerializedObject serializedFlow = new SerializedObject(rig.Flow);
             serializedFlow.FindProperty("_sequence").objectReferenceValue = rig.Sequence;
             serializedFlow.FindProperty("_transition").objectReferenceValue = rig.Transition;
-            serializedFlow.FindProperty("_transitionTimeout").floatValue = timeout;
             serializedFlow.ApplyModifiedPropertiesWithoutUndo();
             rig.Flow.Switched += (from, to) => rig.Events.Add("Switched " + (from ?? "null") + " " + to.FestivalName);
             hostObject.SetActive(true);

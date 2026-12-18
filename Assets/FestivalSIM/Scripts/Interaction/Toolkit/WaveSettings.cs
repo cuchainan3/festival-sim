@@ -1,0 +1,53 @@
+using FestivalSIM.Interaction.Core;
+using UnityEngine;
+
+namespace FestivalSIM.Interaction.Toolkit
+{
+    /// <summary>
+    /// 挥手判断的参数：选中这份资产就能在 Inspector 里调，Play 中改了下一帧就生效，退出 Play 后也保留
+    /// 默认值按 2026-12-08 的录制数据定（见挥手校准小规划）；工具只在资产不在时建一次，之后不覆盖
+    /// </summary>
+    public sealed class WaveSettings : ScriptableObject
+    {
+        [SerializeField, Min(0.01f), Tooltip("每一下至少横移多少米")]
+        float _strokeDistance = WaveRecognizer.DefaultStrokeDistance;
+
+        [SerializeField, Min(0.01f), Tooltip("每一下从开始动到移够距离最多用多少秒")]
+        float _maxStrokeSeconds = WaveRecognizer.DefaultMaxStrokeSeconds;
+
+        [SerializeField, Min(0f), Tooltip("扫到头后多少秒内开始往回扫，才和前一下连上")]
+        float _maxPauseSeconds = WaveRecognizer.DefaultMaxPauseSeconds;
+
+        [SerializeField, Min(0.005f), Tooltip("往回退多少米才算换方向（防手抖）")]
+        float _reversalDistance = WaveRecognizer.DefaultReversalDistance;
+
+        [SerializeField, Min(1), Tooltip("连续几下算一次挥手（扫一下再往回扫是 2）")]
+        int _strokesPerWave = WaveRecognizer.DefaultStrokesPerWave;
+
+        [SerializeField, Min(0f), Tooltip("挥手一次后多少秒内不再算")]
+        float _cooldownSeconds = WaveRecognizer.DefaultCooldownSeconds;
+
+        [SerializeField, Min(0f), Tooltip("手掌低于头多少米就不算")]
+        float _maxDropBelowHead = WaveSample.DefaultMaxDropBelowHead;
+
+        [SerializeField, Min(0.01f), Tooltip("食指尖、中指尖离手掌都超过多少米算手张开")]
+        float _openHandDistance = WaveSample.DefaultOpenHandDistance;
+
+        public float StrokeDistance => _strokeDistance;
+        public float MaxStrokeSeconds => _maxStrokeSeconds;
+        public float MaxPauseSeconds => _maxPauseSeconds;
+        public float ReversalDistance => _reversalDistance;
+        public int StrokesPerWave => _strokesPerWave;
+        public float CooldownSeconds => _cooldownSeconds;
+        public float MaxDropBelowHead => _maxDropBelowHead;
+        public float OpenHandDistance => _openHandDistance;
+
+        /// <summary>
+        /// 把阈值交给一个判断对象（不清掉它正在数的下数）
+        /// </summary>
+        public void ApplyTo(WaveRecognizer recognizer)
+        {
+            recognizer.Configure(_strokeDistance, _maxStrokeSeconds, _maxPauseSeconds, _reversalDistance, _strokesPerWave, _cooldownSeconds);
+        }
+    }
+}

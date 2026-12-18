@@ -20,5 +20,10 @@ namespace FestivalSIM.Flow
         /// 之后不再调 finished
         /// </summary>
         public abstract void Cancel(int id);
+
+        /// <summary>
+        /// 一次过渡最长要多少秒；FestivalFlow 开始过渡时读它，超过就取消。实现方按自己当前的设置报
+        /// </summary>
+        public virtual float TimeoutSeconds => 10f;
     }
 }

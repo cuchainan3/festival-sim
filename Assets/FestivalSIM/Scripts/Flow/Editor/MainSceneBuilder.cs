@@ -68,9 +68,9 @@ namespace FestivalSIM.Flow.EditorTools
         }
 
         /// <summary>
-        /// 把切换的过渡接到主场景的 FestivalFlow 上：过渡组件和超时秒数（应大于过渡最长的用时）
+        /// 把切换的过渡接到主场景的 FestivalFlow 上；超时由过渡自己报，不存进场景
         /// </summary>
-        public static void ConnectTransition(Scene scene, SwitchTransition transition, float timeoutSeconds)
+        public static void ConnectTransition(Scene scene, SwitchTransition transition)
         {
             FestivalFlow flow = null;
             foreach (GameObject root in scene.GetRootGameObjects())
@@ -88,7 +88,6 @@ namespace FestivalSIM.Flow.EditorTools
             }
 
             SceneBuildUtility.SetReference(flow, "_transition", transition);
-            SceneBuildUtility.SetFloat(flow, "_transitionTimeout", timeoutSeconds);
         }
 
         // 全程空手：XRInputModalityManager 找到手柄就把手关掉，所以连同两个手柄物体一起去掉，手的物体常开
@@ -175,6 +174,7 @@ namespace FestivalSIM.Flow.EditorTools
             SceneBuildUtility.SetReference(trigger, "_head", origin.Camera.transform);
             SceneBuildUtility.SetReference(trigger, "_wave", wave);
             SceneBuildUtility.SetReference(wave, "_hands", hands);
+            SceneBuildUtility.SetReference(wave, "_settings", WaveSettingsAsset.LoadOrCreate());
             SceneBuildUtility.SetReference(hands, "_origin", origin);
             SceneBuildUtility.SetReference(system, "_flow", flow);
             SceneBuildUtility.SetReference(system, "_hands", hands);

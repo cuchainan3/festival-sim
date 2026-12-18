@@ -63,9 +63,9 @@ namespace FestivalSIM.Tests.EditMode
         [Test]
         public void Apply_EmitsEachPointOnce_WhenFrontReachesIt()
         {
-            SpreadFrontEffect effect = new SpreadFrontEffect(_parent.transform, MaxPoints, Band);
+            SpreadFrontEffect effect = new SpreadFrontEffect(_parent.transform);
 
-            effect.Begin(_asset, _classroom.transform, Vector3.zero, _template);
+            effect.Begin(_asset, _classroom.transform, Vector3.zero, _template, MaxPoints, Band);
             Assert.That(effect.PointCount, Is.EqualTo(MaxPoints));
 
             effect.Apply(3f);
@@ -86,9 +86,9 @@ namespace FestivalSIM.Tests.EditMode
         [Test]
         public void Begin_WithoutPrefab_EmitsNothing()
         {
-            SpreadFrontEffect effect = new SpreadFrontEffect(_parent.transform, MaxPoints, Band);
+            SpreadFrontEffect effect = new SpreadFrontEffect(_parent.transform);
 
-            effect.Begin(_asset, _classroom.transform, Vector3.zero, null);
+            effect.Begin(_asset, _classroom.transform, Vector3.zero, null, MaxPoints, Band);
             effect.Apply(20f);
 
             Assert.That(effect.EmittedCount, Is.Zero);

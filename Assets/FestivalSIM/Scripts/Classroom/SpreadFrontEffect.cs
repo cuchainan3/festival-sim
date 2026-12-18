@@ -19,10 +19,10 @@ namespace FestivalSIM.Classroom
         public const int SampleSeed = 20261218;
 
         readonly Transform _parent;
-        readonly float _band;
-        readonly Vector3[] _samples;
-        readonly Vector3[] _points;
-        readonly float[] _distances;
+        float _band;
+        Vector3[] _samples = Array.Empty<Vector3>();
+        Vector3[] _points = Array.Empty<Vector3>();
+        float[] _distances = Array.Empty<float>();
         GsplatAsset _sampledAsset;
         int _sampleCount;
         int _count;
@@ -33,15 +33,9 @@ namespace FestivalSIM.Classroom
         ParticleSystem.EmitParams _emit;
 
         /// <param name="parent">光点粒子系统挂在它下面</param>
-        /// <param name="maxPoints">一次过渡最多抽几个点</param>
-        /// <param name="band">点离手掌的距离进入 [r, r + band] 时发射，趁球面还没扫到时亮</param>
-        public SpreadFrontEffect(Transform parent, int maxPoints, float band)
+        public SpreadFrontEffect(Transform parent)
         {
             _parent = parent;
-            _band = band;
-            _samples = new Vector3[Math.Max(0, maxPoints)];
-            _points = new Vector3[_samples.Length];
-            _distances = new float[_samples.Length];
         }
 
         /// <summary>
@@ -57,15 +51,25 @@ namespace FestivalSIM.Classroom
         public ParticleSystem System => _system;
 
         /// <summary>
-        /// 一次过渡开始：抽点（同一份资产只抽一次）、换算到世界、按到手掌的距离排好；prefab 为 null 时这次不发
+        /// 一次过渡开始：抽点（同一份资产、同样的点数只抽一次）、换算到世界、按到手掌的距离排好；prefab 为 null 时这次不发
+        /// maxPoints 是这次最多发几个点，band 是点离手掌的距离进入 [r, r + band] 时发射（趁球面还没扫到时亮）
         /// </summary>
-        public void Begin(GsplatAsset asset, Transform classroom, Vector3 origin, ParticleSystem prefab)
+        public void Begin(GsplatAsset asset, Transform classroom, Vector3 origin, ParticleSystem prefab, int maxPoints, float band)
         {
             _count = 0;
             _next = 0;
-            if (prefab == null || asset == null || classroom == null)
+            _band = Math.Max(0f, band);
+            if (prefab == null || asset == null || classroom == null || maxPoints <= 0)
             {
                 return;
+            }
+
+            if (maxPoints != _samples.Length)
+            {
+                _samples = new Vector3[maxPoints];
+                _points = new Vector3[maxPoints];
+                _distances = new float[maxPoints];
+                _sampledAsset = null;
             }
 
             if (asset != _sampledAsset)

@@ -162,6 +162,31 @@ namespace FestivalSIM.Tests.EditMode
         }
 
         [Test]
+        public void Configure_TakesEffectOnNextStroke()
+        {
+            // 先用要 30 厘米一下的严阈值，第一下（20 厘米）不够；中途换回默认阈值后，第二下接着数，能凑成一次挥手
+            WaveRecognizer recognizer = new WaveRecognizer(0.3f, 0.8f, 0.8f, 0.03f, 2, 1.5f);
+            Func<float, float> track = Strokes(0.2f, -0.2f, 0.2f);
+            int waves = 0;
+            for (int i = 0; i < (int)(3f * FrameRate); i++)
+            {
+                float time = i / FrameRate;
+                if (Math.Abs(time - 1.1f) < 0.5f / FrameRate)
+                {
+                    recognizer.Configure(WaveRecognizer.DefaultStrokeDistance, WaveRecognizer.DefaultMaxStrokeSeconds,
+                        WaveRecognizer.DefaultMaxPauseSeconds, WaveRecognizer.DefaultReversalDistance, 2, 1.5f);
+                }
+
+                if (recognizer.Update(time, true, track(time)))
+                {
+                    waves++;
+                }
+            }
+
+            Assert.That(waves, Is.EqualTo(1), "换阈值后第二、三下凑成一次");
+        }
+
+        [Test]
         public void OldFiveParameterConstructor_StillCountsStrokes()
         {
             // 12-18 以前的五参数写法（节日代码在用）：右左右三下算一次

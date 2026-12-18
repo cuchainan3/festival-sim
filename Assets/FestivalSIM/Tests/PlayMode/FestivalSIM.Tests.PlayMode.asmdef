@@ -5,6 +5,7 @@
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
         "FestivalSIM.Flow",
+        "FestivalSIM.Classroom",
         "FestivalSIM.Interaction",
         "Unity.XR.Hands",
         "Unity.XR.Interaction.Toolkit"

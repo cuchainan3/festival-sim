@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using FestivalSIM.Interaction.Core;
+using FestivalSIM.Interaction.Toolkit;
 using UnityEditor;
 using UnityEngine;
 using Quaternion = System.Numerics.Quaternion;
@@ -18,6 +19,7 @@ namespace FestivalSIM.Interaction.EditorTools
     ///   [-repetitions 每一下的起止.csv] [-labelMap 标签对照.csv] [-pause 拼来回时的停顿秒数]
     ///   [-strokeDistance 米] [-maxStrokeSeconds 秒] [-maxPauseSeconds 秒] [-strokesPerWave 下]
     /// 报告三种行：每段原样回放触发几次；挥手段每一下的单扫算不算合格的一下；单扫接上它的反向拼成来回认不认得出
+    /// 阈值取挥手设置资产（没有时取代码默认值），命令行给的覆盖它
     /// </summary>
     public static class WaveReplayCommand
     {
@@ -36,13 +38,19 @@ namespace FestivalSIM.Interaction.EditorTools
             public float StrokeDistance;
             public float MaxStrokeSeconds;
             public float MaxPauseSeconds;
+            public float ReversalDistance;
             public int StrokesPerWave;
+            public float CooldownSeconds;
+            public float MaxDropBelowHead;
+            public float OpenHandDistance;
 
             public WaveRecognizer Create(int strokes)
             {
-                return new WaveRecognizer(StrokeDistance, MaxStrokeSeconds, MaxPauseSeconds, WaveRecognizer.DefaultReversalDistance, strokes, WaveRecognizer.DefaultCooldownSeconds);
+                return new WaveRecognizer(StrokeDistance, MaxStrokeSeconds, MaxPauseSeconds, ReversalDistance, strokes, CooldownSeconds);
             }
         }
+
+        static Settings s_settings;
 
         public static void Run()
         {
@@ -66,13 +74,20 @@ namespace FestivalSIM.Interaction.EditorTools
         {
             string recordingsDir = Argument("-recordingsDir") ?? throw new ArgumentException("要给 -recordingsDir");
             string outPath = Argument("-out") ?? throw new ArgumentException("要给 -out");
+            WaveSettings asset = WaveSettingsAsset.Load();
             Settings settings = new Settings
             {
-                StrokeDistance = FloatArgument("-strokeDistance", WaveRecognizer.DefaultStrokeDistance),
-                MaxStrokeSeconds = FloatArgument("-maxStrokeSeconds", WaveRecognizer.DefaultMaxStrokeSeconds),
-                MaxPauseSeconds = FloatArgument("-maxPauseSeconds", WaveRecognizer.DefaultMaxPauseSeconds),
-                StrokesPerWave = (int)FloatArgument("-strokesPerWave", WaveRecognizer.DefaultStrokesPerWave),
+                StrokeDistance = FloatArgument("-strokeDistance", asset != null ? asset.StrokeDistance : WaveRecognizer.DefaultStrokeDistance),
+                MaxStrokeSeconds = FloatArgument("-maxStrokeSeconds", asset != null ? asset.MaxStrokeSeconds : WaveRecognizer.DefaultMaxStrokeSeconds),
+                MaxPauseSeconds = FloatArgument("-maxPauseSeconds", asset != null ? asset.MaxPauseSeconds : WaveRecognizer.DefaultMaxPauseSeconds),
+                ReversalDistance = asset != null ? asset.ReversalDistance : WaveRecognizer.DefaultReversalDistance,
+                StrokesPerWave = (int)FloatArgument("-strokesPerWave", asset != null ? asset.StrokesPerWave : WaveRecognizer.DefaultStrokesPerWave),
+                CooldownSeconds = asset != null ? asset.CooldownSeconds : WaveRecognizer.DefaultCooldownSeconds,
+                MaxDropBelowHead = asset != null ? asset.MaxDropBelowHead : WaveSample.DefaultMaxDropBelowHead,
+                OpenHandDistance = asset != null ? asset.OpenHandDistance : WaveSample.DefaultOpenHandDistance,
             };
+            s_settings = settings;
+            Debug.Log("[WaveReplay] 阈值来源：" + (asset != null ? WaveSettingsAsset.Path : "代码默认值") + "（命令行给的覆盖它）");
             float pause = FloatArgument("-pause", 0.2f);
             Dictionary<string, List<(float start, float end)>> repetitions = ReadRepetitions(Argument("-repetitions"));
             Dictionary<string, string> labels = ReadLabels(Argument("-labelMap"));
@@ -257,9 +272,9 @@ namespace FestivalSIM.Interaction.EditorTools
             Vector3 index = Vector(cells, columns, hand + ".indexTip.p");
             Vector3 middle = Vector(cells, columns, hand + ".middleTip.p");
             sample.Lateral = lateral;
-            sample.Eligible = WaveSample.IsRaised(head, palm, WaveSample.DefaultMaxDropBelowHead)
+            sample.Eligible = WaveSample.IsRaised(head, palm, s_settings.MaxDropBelowHead)
                 && IsFinite(index) && IsFinite(middle)
-                && WaveSample.IsOpen(palm, index, middle, WaveSample.DefaultOpenHandDistance);
+                && WaveSample.IsOpen(palm, index, middle, s_settings.OpenHandDistance);
             return sample;
         }
 
