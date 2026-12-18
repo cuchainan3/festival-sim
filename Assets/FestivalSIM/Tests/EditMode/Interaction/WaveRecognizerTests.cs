@@ -51,11 +51,12 @@ namespace FestivalSIM.Tests.EditMode
         // 静止 0.5 秒后按给定的几段直线移动，每段 0.6 秒（录到的单扫 0.41～1.12 秒）
         static Func<float, float> Strokes(params float[] moves)
         {
-            return Strokes(0.6f, 0f, moves);
+            return TimedStrokes(0.6f, 0f, moves);
         }
 
         // 静止 0.5 秒后按给定的几段直线移动，每段 strokeSeconds 秒，段与段之间停 pauseSeconds 秒
-        static Func<float, float> Strokes(float strokeSeconds, float pauseSeconds, params float[] moves)
+        // 不和 Strokes 同名：同名时 Strokes(0.2f, -0.2f) 会被当成这个、两个数被当成时长
+        static Func<float, float> TimedStrokes(float strokeSeconds, float pauseSeconds, params float[] moves)
         {
             return time =>
             {
@@ -86,14 +87,14 @@ namespace FestivalSIM.Tests.EditMode
         [Test]
         public void ThereAndBack_WithShortPause_IsOneWave()
         {
-            Assert.That(CountWaves(Strokes(0.6f, 0.3f, 0.2f, -0.2f), 3f), Is.EqualTo(1));
+            Assert.That(CountWaves(TimedStrokes(0.6f, 0.3f, 0.2f, -0.2f), 3f), Is.EqualTo(1));
         }
 
         [Test]
         public void ThereAndBack_WithLongPause_IsNotAWave()
         {
             // 扫过去停 1.2 秒才扫回来：反扫当作新的第一下
-            Assert.That(CountWaves(Strokes(0.6f, 1.2f, 0.2f, -0.2f), 4f), Is.EqualTo(0));
+            Assert.That(CountWaves(TimedStrokes(0.6f, 1.2f, 0.2f, -0.2f), 4f), Is.EqualTo(0));
         }
 
         [Test]
@@ -134,7 +135,7 @@ namespace FestivalSIM.Tests.EditMode
         public void SlowSwaying_IsNotAWave()
         {
             // 每一下 0.2 米要走 3 秒，从开始动到移够 15 厘米超过 0.8 秒
-            Assert.That(CountWaves(Strokes(3f, 0f, 0.2f, -0.2f, 0.2f), 10f), Is.EqualTo(0));
+            Assert.That(CountWaves(TimedStrokes(3f, 0f, 0.2f, -0.2f, 0.2f), 10f), Is.EqualTo(0));
         }
 
         [Test]
