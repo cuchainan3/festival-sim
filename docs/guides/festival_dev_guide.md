@@ -140,7 +140,7 @@ namespace FestivalSIM.Halloween
 
 - **手的碰撞体在 Ignore Raycast 层**，你自己的射线打不到它们；它们是触发器，不会推开东西。
 
-- **阈值**（多近算捏住、挥多快算挥手、多大声算吹气）在各组件的 Inspector 里能调；挥手的按录制数据定过，捏合、吹气的还是估计值。
+- **阈值**：挥手的在 `ScriptableObjects/WaveSettings.asset` 里调（见"调切换效果和挥手的参数"），按录制数据定过；捏合、吹气的在各组件的 Inspector 里调，还是估计值。
 
 检查场景 `Scenes/Dev/InteractionCheck.unity` 用到了上面每一样，代码在 `Scripts/InteractionCheck/`（`TouchColorCheck` 是"认出手碰到了自己"的写法），可以照着看。
 
@@ -199,6 +199,20 @@ namespace FestivalSIM.Halloween
 3. 打开你的节日场景，选中根物体下的 `Classroom`，在 `Festival Classroom` 组件上把预制体拖进 **Front Effect**；起头的声音（一个 `AudioClip`）拖进 **Start Clip**。
 
 工具重放教室时会保留这两项。在 Editor 里从主场景挥手切到你的节日就能看到。
+
+## 调切换效果和挥手的参数
+
+切换效果和挥手判断的参数各在一份设置资产里，在 Project 窗口选中就能在 Inspector 里改：
+
+| 资产 | 管什么 |
+|---|---|
+| `ScriptableObjects/SpreadSettings.asset` | 扩散铺满房间用多久、节奏曲线、房间范围、最长等教室上传、默认光点和数量、光点提前亮的距离、手掌处的光、起头和扩散的声音 |
+| `ScriptableObjects/WaveSettings.asset` | 挥手每下多远、多快、往回扫的时限、几下算一次、冷却、手要举多高、手指张多开 |
+
+- **改了就生效**：Play 中改，扩散的参数下一次切换就用，挥手的下一帧就用。不用管超时，切换流程会按当前的时长自己算。
+- **Play 中改的值退出后也保留**：试出满意的就是定下了；手滑改错了，用 Git 看改了什么、退回去。
+- **工具不会覆盖**：重新生成主场景只会引用这两份资产，不会把你改的值改回默认。
+- 这两份是全组共用的，改之前在群里说一声，免得两个人同时改。
 
 ## 3DGS 教室和手势数据放哪
 
