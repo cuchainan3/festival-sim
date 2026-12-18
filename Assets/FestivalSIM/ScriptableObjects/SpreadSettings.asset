@@ -1,0 +1,66 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d482696b0605e404cb16c1e12e694dd3, type: 3}
+  m_Name: SpreadSettings
+  m_EditorClassIdentifier: 
+  _duration: 2.5
+  _curve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 0.25
+      value: 0.06
+      inSlope: 0.696
+      outSlope: 0.696
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 0.7
+      value: 0.72
+      inSlope: 1.2533333
+      outSlope: 1.2533333
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 1
+      value: 1
+      inSlope: 0.3
+      outSlope: 0.3
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  _roomMin: {x: -12.5, y: 0, z: -5.5}
+  _roomMax: {x: 5, y: 3, z: 4.3}
+  _maxUploadWait: 3
+  _defaultFrontEffect: {fileID: 1276103316067474157, guid: 34e3a9163c96afe4da32d1716a6d6146, type: 3}
+  _frontPoints: 8000
+  _frontBand: 0.2
+  _palmBurst: {fileID: 6005449771516832255, guid: 4ee19f5be64b9da449196ef8dfe4586e, type: 3}
+  _defaultStartClip: {fileID: 0}
+  _sweepClip: {fileID: 0}
