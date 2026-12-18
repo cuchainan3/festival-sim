@@ -131,6 +131,7 @@ namespace FestivalSIM.Halloween
 | `BlowDetector` | 吹气：麦克风电平够大、持续够久 | 可以设一个 `Target`，只有对着它吹（在头正前方 1 米内）才算；`IsBlowing`，事件 `BlowStarted`、`BlowEnded` |
 | `ProximityHighlight` | 手靠近时物体变色 | 挂到物体上；它改的是材质的 `_BaseColor`，物体自己也用 `MaterialPropertyBlock` 改颜色时会互相覆盖 |
 | `InteractionHint` | 世界空间的提示文字，始终转向人 | 挂在世界空间画布上，接一个 `Text`；`Show("文字")`、`Hide()` |
+| `FistLocomotion` | 握拳前进、单手张开左右移转向、双手张开后退（平滑移动，头显里可能晕，用前先试） | 挂到节日场景的物体上，主场景的 XR Origin 要有 `CharacterController`；交互时用 `SetInteractionBlocked(自己, true)` 暂停移动。Editor 里没接头显时 F 前进、K 后退、J/L 转向 |
 
 几件要知道的事：
 
@@ -141,6 +142,8 @@ namespace FestivalSIM.Halloween
 - **手的碰撞体在 Ignore Raycast 层**，你自己的射线打不到它们；它们是触发器，不会推开东西。
 
 - **阈值**：挥手的在 `ScriptableObjects/WaveSettings.asset` 里调（见"调切换效果和挥手的参数"），按录制数据定过；捏合、吹气的在各组件的 Inspector 里调，还是估计值。
+
+**节日自己的代码放 `Scripts/<节日名>/`**（带自己的程序集，菜单"给当前节日建代码目录"建），不要放进 `Scripts/Interaction/`：框架一改就会牵连。素材按类型放 `Models/`、`Textures/`、`Materials/`、`Animations/`、`Prefabs/`、`Audio/`、`Shaders/` 下的节日子目录；`.blend` 源文件、预览图不进项目。
 
 检查场景 `Scenes/Dev/InteractionCheck.unity` 用到了上面每一样，代码在 `Scripts/InteractionCheck/`（`TouchColorCheck` 是"认出手碰到了自己"的写法），可以照着看。
 
