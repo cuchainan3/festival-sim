@@ -2,7 +2,7 @@
 
 给做节日的同学。这里讲怎样新建一个节日、节日场景里要守哪几条约定、怎样拿到手和麦克风的数据、群里发的 3DGS 教室和手势数据放哪。节日里做什么、代码怎么组织，由你自己定。
 
-节日切换、手和麦克风的数据入口、触碰捏合挥手吹气这些现成的判断（工具箱）都能用了；工具箱可用可不用。阈值是估计值，在头显上看过、用录制数据校准后可能还会调。
+节日切换、手和麦克风的数据入口、触碰捏合挥手吹气这些现成的判断（工具箱）都能用了；工具箱可用可不用。挥手的阈值已按 12-08 录的手势数据校准过；捏合、吹气的阈值还是估计值，在头显上看过后可能还会调。
 
 ## 框架是什么样的
 
@@ -127,7 +127,7 @@ namespace FestivalSIM.Halloween
 |---|---|---|
 | `HandColliders` | 两只手各六个触发碰撞体（五个指尖、手掌），跟着手走 | 节日里放一个（主场景没放）。你的物体要有碰撞体，在 `OnTriggerEnter(Collider other)` 里用 `other.TryGetComponent(out HandContact contact)` 认出是手，`contact.Hand`、`contact.Part` 是哪只手的哪个部位 |
 | `PinchDetector` | 一只手的捏合（拇指尖碰食指尖） | 设 `Hand`；`IsPinching`、`PinchPosition`，事件 `PinchStarted`、`PinchEnded` |
-| `WaveDetector` | 挥手：手张开、举高、左右快速挥三下 | 事件 `Waved(哪只手, 手掌位置)` |
+| `WaveDetector` | 挥手：手张开、举到胸口以上，往一边扫一下（15 厘米以上）再往回扫一下，先往哪边都行 | 事件 `Waved(哪只手, 手掌位置)` |
 | `BlowDetector` | 吹气：麦克风电平够大、持续够久 | 可以设一个 `Target`，只有对着它吹（在头正前方 1 米内）才算；`IsBlowing`，事件 `BlowStarted`、`BlowEnded` |
 | `ProximityHighlight` | 手靠近时物体变色 | 挂到物体上；它改的是材质的 `_BaseColor`，物体自己也用 `MaterialPropertyBlock` 改颜色时会互相覆盖 |
 | `InteractionHint` | 世界空间的提示文字，始终转向人 | 挂在世界空间画布上，接一个 `Text`；`Show("文字")`、`Hide()` |
@@ -140,7 +140,7 @@ namespace FestivalSIM.Halloween
 
 - **手的碰撞体在 Ignore Raycast 层**，你自己的射线打不到它们；它们是触发器，不会推开东西。
 
-- **阈值**（多近算捏住、挥多快算挥手、多大声算吹气）在各组件的 Inspector 里能调，现在是估计值。
+- **阈值**（多近算捏住、挥多快算挥手、多大声算吹气）在各组件的 Inspector 里能调；挥手的按录制数据定过，捏合、吹气的还是估计值。
 
 检查场景 `Scenes/Dev/InteractionCheck.unity` 用到了上面每一样，代码在 `Scripts/InteractionCheck/`（`TouchColorCheck` 是"认出手碰到了自己"的写法），可以照着看。
 
