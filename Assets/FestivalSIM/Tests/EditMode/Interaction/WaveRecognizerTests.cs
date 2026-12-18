@@ -162,6 +162,25 @@ namespace FestivalSIM.Tests.EditMode
         }
 
         [Test]
+        public void OldFiveParameterConstructor_StillCountsStrokes()
+        {
+            // 12-18 以前的五参数写法（节日代码在用）：右左右三下算一次
+            WaveRecognizer recognizer = new WaveRecognizer(0.08f, 0.5f, 0.03f, 3, 0.8f);
+            Func<float, float> track = TimedStrokes(0.3f, 0f, 0.15f, -0.15f, 0.15f);
+            int waves = 0;
+            for (int i = 0; i < (int)(3f * FrameRate); i++)
+            {
+                float time = i / FrameRate;
+                if (recognizer.Update(time, true, track(time)))
+                {
+                    waves++;
+                }
+            }
+
+            Assert.That(waves, Is.EqualTo(1));
+        }
+
+        [Test]
         public void InvalidParameters_Throw()
         {
             Assert.Throws<ArgumentOutOfRangeException>(() => new WaveRecognizer(0f, 1f, 0.5f, 0.03f, 2, 1f));

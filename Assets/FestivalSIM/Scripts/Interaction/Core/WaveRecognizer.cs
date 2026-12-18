@@ -53,6 +53,15 @@ namespace FestivalSIM.Interaction.Core
         }
 
         /// <summary>
+        /// 原来的五个参数（没有停顿上限）：停顿上限取一下的最长用时，接近原来"用时从上一下的最远点算起"的行为
+        /// 留给 12-18 以前按这个写的节日代码
+        /// </summary>
+        public WaveRecognizer(float strokeDistance, float maxStrokeSeconds, float reversalDistance, int strokesPerWave, float cooldownSeconds)
+            : this(strokeDistance, maxStrokeSeconds, maxStrokeSeconds, reversalDistance, strokesPerWave, cooldownSeconds)
+        {
+        }
+
+        /// <summary>
         /// 用默认值
         /// </summary>
         public WaveRecognizer()
