@@ -7,7 +7,7 @@ namespace FestivalSIM.Classroom
 {
     /// <summary>
     /// 节日切换的过渡：以手掌为球心，球里是新节日的教室和道具，球外还是旧的，球面按曲线长到房间盒的最远角
-    /// 挥手那一刻手掌处亮一下、响一声；球面扫过的表面冒出光点
+    /// 挥手那一刻响一声；球面扫过的表面冒出光点，球面两侧一圈高斯加高光（3DGS 插件着色器的补丁读全局变量画）
     /// 装在主场景、接到 FestivalFlow 上；排在插件的渲染物体之前更新，同一帧两份教室、道具和光点用同一个半径
     /// </summary>
     [DefaultExecutionOrder(-100)]
@@ -23,10 +23,13 @@ namespace FestivalSIM.Classroom
 
         static SpreadSettings s_defaults;
 
+        // 插件着色器补丁读的全局变量，名字和 Gsplat.shader 里的对上
+        static readonly int SpreadSphereId = Shader.PropertyToID("_FestivalSpreadSphere");
+        static readonly int SpreadGlowId = Shader.PropertyToID("_FestivalSpreadGlow");
+        static readonly int SpreadShrinkId = Shader.PropertyToID("_FestivalSpreadShrink");
+
         readonly FestivalContentReveal _reveal = new FestivalContentReveal();
         SpreadFrontEffect _front;
-        ParticleSystem _burst;
-        ParticleSystem _burstSource;
         bool _warnedMissingSettings;
         AudioSource _audio;
         GsplatCutout _keepInside;
@@ -96,6 +99,12 @@ namespace FestivalSIM.Classroom
             _audio = audioObject.AddComponent<AudioSource>();
             _audio.playOnAwake = false;
             _audio.spatialBlend = 1f;
+            ClearEdgeGlow();
+        }
+
+        void OnDisable()
+        {
+            ClearEdgeGlow();
         }
 
         public override void Play(int id, FestivalScene from, FestivalScene to, Vector3 origin, Action<int> finished)
@@ -193,30 +202,10 @@ namespace FestivalSIM.Classroom
             ApplyRadius(SpreadTiming.MinRadius);
         }
 
-        // 手掌处亮一下、响一声（新节日配的声音优先）；设置里换了手掌处的光才重新实例化
+        // 挥手那一刻响一声（新节日配的声音优先）
         void PlayStart()
         {
-            SpreadSettings settings = Settings;
-            if (_burstSource != settings.PalmBurst)
-            {
-                if (_burst != null)
-                {
-                    Destroy(_burst.gameObject);
-                }
-
-                _burst = settings.PalmBurst != null ? Instantiate(settings.PalmBurst, transform) : null;
-                _burstSource = settings.PalmBurst;
-            }
-
-            if (_burst != null)
-            {
-                _burst.name = "Palm Burst";
-                _burst.transform.position = _origin;
-                _burst.Clear(true);
-                _burst.Play(true);
-            }
-
-            AudioClip clip = _new != null && _new.StartClip != null ? _new.StartClip : settings.DefaultStartClip;
+            AudioClip clip = _new != null && _new.StartClip != null ? _new.StartClip : Settings.DefaultStartClip;
             PlayClip(clip);
         }
 
@@ -238,6 +227,21 @@ namespace FestivalSIM.Classroom
             Place(_cutInside, radius);
             _reveal.Apply(_origin, radius);
             _front.Apply(radius);
+            SetEdgeGlow(radius, Settings);
+        }
+
+        void SetEdgeGlow(float radius, SpreadSettings settings)
+        {
+            Color glow = settings.EdgeGlowColor * settings.EdgeGlowIntensity;
+            Shader.SetGlobalVector(SpreadSphereId, new Vector4(_origin.x, _origin.y, _origin.z, radius));
+            Shader.SetGlobalVector(SpreadGlowId, new Vector4(glow.r, glow.g, glow.b, settings.EdgeGlowWidth));
+            Shader.SetGlobalFloat(SpreadShrinkId, settings.EdgeShrink);
+        }
+
+        // 半径设 0，插件着色器就不加高光；Editor 里退出 Play 后全局变量还在，所以停用时也要关
+        static void ClearEdgeGlow()
+        {
+            Shader.SetGlobalVector(SpreadSphereId, Vector4.zero);
         }
 
         void Complete()
@@ -255,6 +259,7 @@ namespace FestivalSIM.Classroom
             _cutInside.gameObject.SetActive(false);
             _reveal.End();
             _front.End();
+            ClearEdgeGlow();
             if (_new != null)
             {
                 _new.Show();

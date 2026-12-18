@@ -69,5 +69,44 @@ namespace FestivalSIM.Tests.PlayMode
             yield break;
 #endif
         }
+
+        [UnityTest]
+        public IEnumerator EdgeGlow_OnWhileSpreading_OffAfter()
+        {
+            int sphereId = Shader.PropertyToID("_FestivalSpreadSphere");
+            yield return MainSceneLoader.Load(null);
+            FestivalFlow flow = Object.FindObjectOfType<FestivalFlow>();
+            float deadline = Time.realtimeSinceStartup + 10f;
+            while (flow.IsSwitching && Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+            }
+
+            try
+            {
+                Assert.That(Shader.GetGlobalVector(sphereId).w, Is.EqualTo(0f), "没在切换时高光关着");
+                Assert.That(flow.RequestNext(Vector3.up), Is.True, flow.LastProblem);
+                float start = Time.realtimeSinceStartup;
+                while (Time.realtimeSinceStartup - start < 1.5f)
+                {
+                    yield return null;
+                }
+
+                Vector4 sphere = Shader.GetGlobalVector(sphereId);
+                Assert.That(sphere.w, Is.GreaterThan(0f), "扩散中高光开着，半径是当前的球面");
+                Assert.That((Vector3)sphere, Is.EqualTo(Vector3.up), "球心是挥手的位置");
+                while (flow.IsSwitching && Time.realtimeSinceStartup - start < 10f)
+                {
+                    yield return null;
+                }
+
+                Assert.That(flow.IsSwitching, Is.False);
+                Assert.That(Shader.GetGlobalVector(sphereId).w, Is.EqualTo(0f), "切换完成后高光关掉");
+            }
+            finally
+            {
+                MainSceneLoader.ClearStart();
+            }
+        }
     }
 }

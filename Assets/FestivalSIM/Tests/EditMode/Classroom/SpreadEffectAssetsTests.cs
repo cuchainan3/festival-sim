@@ -7,7 +7,7 @@ using UnityEngine;
 namespace FestivalSIM.Tests.EditMode
 {
     /// <summary>
-    /// 工具生成的默认光点素材：波前光点和手掌处的光都排 3003（两份教室之上）；都不自动播放；波前的自己不发、手掌处的一下发完
+    /// 工具生成的默认光点素材：波前光点排 3003（两份教室之上）、不自动播放、自己不发；插件着色器带着扩散边缘高光的补丁
     /// </summary>
     public class SpreadEffectAssetsTests
     {
@@ -22,10 +22,8 @@ namespace FestivalSIM.Tests.EditMode
         public void Materials_DrawAboveBothClassrooms()
         {
             Material front = Load<Material>(SpreadEffectAssets.FrontMaterialPath);
-            Material burst = Load<Material>(SpreadEffectAssets.BurstMaterialPath);
 
             Assert.That(front.renderQueue, Is.EqualTo(SpreadFrontEffect.RenderQueue));
-            Assert.That(burst.renderQueue, Is.EqualTo(SpreadEffectAssets.BurstRenderQueue));
             Assert.That(front.GetTexture("_BaseMap"), Is.Not.Null, "光点要有圆的贴图");
         }
 
@@ -41,14 +39,32 @@ namespace FestivalSIM.Tests.EditMode
         }
 
         [Test]
-        public void PalmBurst_BurstsOnce()
+        public void PluginShader_HasSpreadEdgeGlowPatch()
         {
-            ParticleSystem burst = Load<ParticleSystem>(SpreadEffectAssets.BurstPrefabPath);
+            // 插件升级会冲掉补丁：这条失败时，照 Splat 模块代码事实里"插件补丁"一节把它补回 Gsplat.shader
+            string shader = System.IO.File.ReadAllText("Packages/wu.yize.gsplat/Runtime/Shaders/Gsplat.shader");
 
-            Assert.That(burst.main.playOnAwake, Is.False);
-            Assert.That(burst.main.loop, Is.False);
-            Assert.That(burst.emission.burstCount, Is.GreaterThan(0));
-            Assert.That(burst.GetComponent<ParticleSystemRenderer>().sharedMaterial, Is.EqualTo(Load<Material>(SpreadEffectAssets.BurstMaterialPath)));
+            Assert.That(shader, Does.Contain("FestivalSIM 补丁"));
+            foreach (string name in new[] { "_FestivalSpreadSphere", "_FestivalSpreadGlow", "_FestivalSpreadShrink" })
+            {
+                Assert.That(shader, Does.Contain(name), "插件着色器里没有 " + name + "，ClassroomSpread 设的全局变量就没人读");
+            }
+        }
+
+        [Test]
+        public void SpreadSettings_DefaultsHaveEdgeGlow()
+        {
+            SpreadSettings settings = ScriptableObject.CreateInstance<SpreadSettings>();
+            try
+            {
+                Assert.That(settings.EdgeGlowIntensity, Is.GreaterThan(0f), "默认开着高光");
+                Assert.That(settings.EdgeGlowWidth, Is.GreaterThan(0f));
+                Assert.That(settings.EdgeShrink, Is.InRange(0f, 1f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(settings);
+            }
         }
     }
 }

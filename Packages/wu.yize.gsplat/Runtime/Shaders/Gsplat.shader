@@ -44,6 +44,12 @@ Shader "Gsplat/Standard"
             float _ScaleFactor;
             StructuredBuffer<uint> _OrderBuffer;
 
+            // FestivalSIM 补丁：节日切换时扩散边缘的高光（全局变量，由 ClassroomSpread 设；半径为 0 时关闭）
+            float4 _FestivalSpreadSphere; // xyz 球心（世界坐标），w 半径（米）
+            float4 _FestivalSpreadGlow;   // rgb 高光颜色乘亮度，a 带宽（米）
+            float _FestivalSpreadShrink;  // 球面上的高斯缩小的比例（0～1）
+            // FestivalSIM 补丁结束
+
             struct appdata
             {
                 float4 vertex : POSITION;
@@ -102,6 +108,17 @@ Shader "Gsplat/Standard"
                 InitSH(source.id, sh);
                 color.rgb += EvalSH(sh, dir, _SHDegree);
                 #endif
+
+                // FestivalSIM 补丁：高斯中心离球面越近，颜色加得越多、角点缩得越多（带宽外为 0）
+                if (_FestivalSpreadSphere.w > 0.0)
+                {
+                    float3 worldCenter = mul(UNITY_MATRIX_I_V, float4(center.view, 1.0)).xyz;
+                    float toFront = abs(distance(worldCenter, _FestivalSpreadSphere.xyz) - _FestivalSpreadSphere.w);
+                    float edge = smoothstep(max(_FestivalSpreadGlow.a, 1e-4), 0.0, toFront);
+                    color.rgb += _FestivalSpreadGlow.rgb * edge;
+                    corner.offset *= 1.0 - _FestivalSpreadShrink * edge;
+                }
+                // FestivalSIM 补丁结束
 
                 ClipCorner(corner, color.w);
 

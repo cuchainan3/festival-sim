@@ -7,22 +7,15 @@ using Object = UnityEngine.Object;
 namespace FestivalSIM.Classroom.EditorTools
 {
     /// <summary>
-    /// 过渡的默认素材和参数：波前的金色光点、挥手时手掌处的一团光（各一份材质和预制体），切换效果设置资产
+    /// 过渡的默认素材和参数：波前的金色光点（一份材质和预制体），切换效果设置资产
     /// 不在才建，已有的不覆盖（在 Editor 里调过的保留）；材质要找 URP 的粒子着色器，在带显卡的批处理或 Editor 里跑
     /// 用普通的透明混合，不用叠加：教室的墙面、地面很亮，叠加的光点在上面几乎看不出来
     /// </summary>
     public static class SpreadEffectAssets
     {
         public const string FrontMaterialPath = "Assets/FestivalSIM/Materials/Classroom/FrontSparkle.mat";
-        public const string BurstMaterialPath = "Assets/FestivalSIM/Materials/Classroom/PalmBurst.mat";
         public const string FrontPrefabPath = "Assets/FestivalSIM/Prefabs/Classroom/FrontSparkle.prefab";
-        public const string BurstPrefabPath = "Assets/FestivalSIM/Prefabs/Classroom/PalmBurst.prefab";
         public const string SettingsPath = "Assets/FestivalSIM/ScriptableObjects/SpreadSettings.asset";
-
-        /// <summary>
-        /// 手掌处的光也画在两份教室之上（手和眼睛之间基本没有别的东西）
-        /// </summary>
-        public const int BurstRenderQueue = 3003;
 
         const string ParticleShaderName = "Universal Render Pipeline/Particles/Unlit";
         const string ParticleTextureName = "Default-Particle.psd";
@@ -37,13 +30,8 @@ namespace FestivalSIM.Classroom.EditorTools
             return EnsurePrefab(FrontPrefabPath, () => BuildFront(EnsureMaterial(FrontMaterialPath, SpreadFrontEffect.RenderQueue)));
         }
 
-        public static ParticleSystem PalmBurst()
-        {
-            return EnsurePrefab(BurstPrefabPath, () => BuildBurst(EnsureMaterial(BurstMaterialPath, BurstRenderQueue)));
-        }
-
         /// <summary>
-        /// 切换效果设置资产：不在才建（接上默认光点和手掌处的光），已有的原样返回，人改过的值不动
+        /// 切换效果设置资产：不在才建（接上默认光点），已有的原样返回，人改过的值不动
         /// </summary>
         public static SpreadSettings Settings()
         {
@@ -57,7 +45,6 @@ namespace FestivalSIM.Classroom.EditorTools
             SceneBuildUtility.EnsureFolder(System.IO.Path.GetDirectoryName(SettingsPath).Replace('\\', '/'));
             AssetDatabase.CreateAsset(settings, SettingsPath);
             SceneBuildUtility.SetReference(settings, "_defaultFrontEffect", FrontSparkle());
-            SceneBuildUtility.SetReference(settings, "_palmBurst", PalmBurst());
             AssetDatabase.SaveAssets();
             return settings;
         }
@@ -139,53 +126,6 @@ namespace FestivalSIM.Classroom.EditorTools
             shape.enabled = false;
             FadeAndShrink(system, 0.3f);
             SetRenderer(root, material);
-            return root;
-        }
-
-        // 手掌处的一团光：一圈向外飞的光点，加中间一下闪光（子物体）
-        static GameObject BuildBurst(Material material)
-        {
-            GameObject root = new GameObject("PalmBurst");
-            ParticleSystem sparks = root.AddComponent<ParticleSystem>();
-            ParticleSystem.MainModule main = sparks.main;
-            main.duration = 0.6f;
-            main.loop = false;
-            main.playOnAwake = false;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.6f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(0.5f, 1.4f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.015f, 0.04f);
-            main.startColor = new ParticleSystem.MinMaxGradient(Gold, WarmWhite);
-            main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.maxParticles = 200;
-            ParticleSystem.EmissionModule emission = sparks.emission;
-            emission.rateOverTime = 0f;
-            emission.SetBursts(new[] { new ParticleSystem.Burst(0f, 60) });
-            ParticleSystem.ShapeModule shape = sparks.shape;
-            shape.shapeType = ParticleSystemShapeType.Sphere;
-            shape.radius = 0.03f;
-            FadeAndShrink(sparks, 0.2f);
-            SetRenderer(root, material);
-
-            GameObject flashObject = new GameObject("Flash");
-            flashObject.transform.SetParent(root.transform, false);
-            ParticleSystem flash = flashObject.AddComponent<ParticleSystem>();
-            ParticleSystem.MainModule flashMain = flash.main;
-            flashMain.duration = 0.3f;
-            flashMain.loop = false;
-            flashMain.playOnAwake = false;
-            flashMain.startLifetime = 0.25f;
-            flashMain.startSpeed = 0f;
-            flashMain.startSize = 0.2f;
-            flashMain.startColor = new Color(WarmWhite.r, WarmWhite.g, WarmWhite.b, 0.8f);
-            flashMain.simulationSpace = ParticleSystemSimulationSpace.World;
-            flashMain.maxParticles = 1;
-            ParticleSystem.EmissionModule flashEmission = flash.emission;
-            flashEmission.rateOverTime = 0f;
-            flashEmission.SetBursts(new[] { new ParticleSystem.Burst(0f, 1) });
-            ParticleSystem.ShapeModule flashShape = flash.shape;
-            flashShape.enabled = false;
-            FadeAndShrink(flash, 1.4f);
-            SetRenderer(flashObject, material);
             return root;
         }
 

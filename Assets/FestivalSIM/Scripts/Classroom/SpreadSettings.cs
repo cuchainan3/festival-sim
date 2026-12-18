@@ -32,14 +32,23 @@ namespace FestivalSIM.Classroom
         [SerializeField, Min(0f), Tooltip("球面离那个位置还差多少米时就开始亮")]
         float _frontBand = 0.2f;
 
-        [SerializeField, Tooltip("挥手那一刻手掌处的光（带粒子系统的预制体）")]
-        ParticleSystem _palmBurst;
-
         [SerializeField, Tooltip("挥手那一刻的声音；新节日的教室配了自己的就用它的")]
         AudioClip _defaultStartClip;
 
         [SerializeField, Tooltip("开始扩散时的声音")]
         AudioClip _sweepClip;
+
+        [SerializeField, Tooltip("扩散边缘高光的颜色")]
+        Color _edgeGlowColor = new Color(1f, 0.85f, 0.55f, 1f);
+
+        [SerializeField, Min(0f), Tooltip("高光加多亮（加在高斯颜色上，0 关掉高光）")]
+        float _edgeGlowIntensity = 0.6f;
+
+        [SerializeField, Min(0.01f), Tooltip("球面两侧多宽（米）的高斯加高光")]
+        float _edgeGlowWidth = 0.25f;
+
+        [SerializeField, Range(0f, 1f), Tooltip("球面上的高斯缩小多少（0 不缩，1 缩没），边缘看起来更碎、更亮")]
+        float _edgeShrink = 0.4f;
 
         public float Duration => _duration;
         public AnimationCurve Curve => _curve;
@@ -49,9 +58,12 @@ namespace FestivalSIM.Classroom
         public ParticleSystem DefaultFrontEffect => _defaultFrontEffect;
         public int FrontPoints => _frontPoints;
         public float FrontBand => _frontBand;
-        public ParticleSystem PalmBurst => _palmBurst;
         public AudioClip DefaultStartClip => _defaultStartClip;
         public AudioClip SweepClip => _sweepClip;
+        public Color EdgeGlowColor => _edgeGlowColor;
+        public float EdgeGlowIntensity => _edgeGlowIntensity;
+        public float EdgeGlowWidth => _edgeGlowWidth;
+        public float EdgeShrink => _edgeShrink;
 
         /// <summary>
         /// 一次过渡最长要多久：最长等上传 + 扩散时长 + 1 秒；切换流程按它判超时

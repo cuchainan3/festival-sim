@@ -71,7 +71,7 @@ namespace FestivalSIM.Tests.EditMode
             Assert.That(AssetDatabase.GetAssetPath(settings), Is.EqualTo(SpreadEffectAssets.SettingsPath), "主场景的过渡引用切换效果设置资产");
             SerializedObject serialized = new SerializedObject(settings);
             Assert.That(AssetDatabase.GetAssetPath(serialized.FindProperty("_defaultFrontEffect").objectReferenceValue), Is.EqualTo(SpreadEffectAssets.FrontPrefabPath));
-            Assert.That(AssetDatabase.GetAssetPath(serialized.FindProperty("_palmBurst").objectReferenceValue), Is.EqualTo(SpreadEffectAssets.BurstPrefabPath));
+            Assert.That(serialized.FindProperty("_palmBurst"), Is.Null, "手掌处的光 12-18 删了");
         }
 
         [Test]
