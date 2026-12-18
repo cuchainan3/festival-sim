@@ -36,6 +36,17 @@ namespace FestivalSIM.Interaction.Toolkit
 
         PinchState _state;
         Vector3 _pinchPosition;
+        bool _tracked;
+
+        /// <summary>两个指尖本帧都有位置时才可使用 PinchPosition。</summary>
+        public bool IsTracked
+        {
+            get
+            {
+                Refresh();
+                return _tracked;
+            }
+        }
 
         public event Action<PinchDetector> PinchStarted;
 
@@ -151,6 +162,7 @@ namespace FestivalSIM.Interaction.Toolkit
                 _pinchPosition = (thumb.position + index.position) * 0.5f;
             }
 
+            _tracked = tracked;
             _state.Update(frame, tracked, distance);
         }
     }
