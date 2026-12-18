@@ -1,0 +1,23 @@
+{
+    "name": "FestivalSIM.Halloween",
+    "rootNamespace": "FestivalSIM.Halloween",
+    "references": [
+        "FestivalSIM.Flow",
+        "FestivalSIM.Interaction",
+        "Unity.XR.Hands",
+        "Unity.XR.CoreUtils",
+        "Unity.XR.Interaction.Toolkit",
+        "Unity.InputSystem",
+        "UnityEngine.UI",
+        "FestivalSIM.Interaction.Core"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

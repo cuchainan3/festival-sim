@@ -1,7 +1,8 @@
+using FestivalSIM.Flow;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace FestivalSIM.Interaction.Toolkit
+namespace FestivalSIM.Halloween
 {
     [DisallowMultipleComponent]
     public sealed class HoneyCandle : MonoBehaviour
@@ -63,7 +64,7 @@ namespace FestivalSIM.Interaction.Toolkit
             _outerSize = _outer.localScale;
             _intensity = _glow.intensity;
             _flicker.Stop();
-            Transform head = InteractionSources.Head;
+            Transform head = FestivalRuntime.Head;
             Vector3 breath = head != null ? _outer.position - head.position : transform.forward;
             _wind = Vector3.ProjectOnPlane(breath, Vector3.up).normalized;
             if (_wind.sqrMagnitude < 0.01f) _wind = transform.forward;

@@ -1,11 +1,14 @@
+using System.Collections.Generic;
+using FestivalSIM.Flow;
+using FestivalSIM.Interaction;
 using FestivalSIM.Interaction.Core;
+using FestivalSIM.Interaction.Toolkit;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
 using UnityEngine.XR.Hands;
-using System.Collections.Generic;
 
-namespace FestivalSIM.Interaction.Toolkit
+namespace FestivalSIM.Halloween
 {
     [DisallowMultipleComponent]
     public sealed class HalloweenStation : MonoBehaviour
@@ -24,6 +27,10 @@ namespace FestivalSIM.Interaction.Toolkit
         [SerializeField, Min(1)] int _ghostsPerWave = 2;
         [SerializeField, Min(1)] float _resetSeconds = 5f;
         [SerializeField] bool _desktopSimulation = true;
+        [SerializeField, Tooltip("挥手的阈值；留空用框架的默认值（和 ScriptableObjects/WaveSettings.asset 建出来时一样）")]
+        WaveSettings _waveSettings;
+        static WaveSettings s_defaultWave;
+        bool _reportedBadSpirits;
 
         sealed class Ghost
         {
@@ -62,8 +69,9 @@ namespace FestivalSIM.Interaction.Toolkit
 
         void Update()
         {
-            Transform head = InteractionSources.Head;
-            MicrophoneInput mic = InteractionSources.Microphone;
+            Transform head = FestivalRuntime.Head;
+            MicrophoneInput mic = FestivalRuntime.Microphone;
+            _gestures.ApplyWave(WaveSettingsInUse);
             float now = Time.unscaledTime;
             bool usable = head != null && Application.isFocused && !_paused;
             _simulation = false;
@@ -108,9 +116,11 @@ namespace FestivalSIM.Interaction.Toolkit
             }
         }
 
+        // 横向位置、举高、手张开用框架的 WaveSample（和切换节日的挥手同一套）；朝前、离幽灵群近是万圣台自己的条件
         bool SampleHand(Transform head, Handedness hand, float now)
         {
-            HandTracking hands = InteractionSources.Hands;
+            HandTracking hands = FestivalRuntime.Hands;
+            WaveSettings settings = WaveSettingsInUse;
             bool eligible = false;
             float lateral = 0;
             if (_engaged && hands != null && hands.isActiveAndEnabled
@@ -119,13 +129,15 @@ namespace FestivalSIM.Interaction.Toolkit
                 && hands.TryGetJointPose(hand, XRHandJointID.MiddleTip, out Pose middle))
             {
                 Vector3 offset = palm.position - head.position;
-                Vector3 right = Vector3.ProjectOnPlane(head.right, Vector3.up).normalized;
-                lateral = Vector3.Dot(offset, right);
-                eligible = offset.y >= -0.55f && Vector3.Dot(offset, head.forward) > 0.05f
+                System.Numerics.Vector3 headPosition = ToNumerics(head.position);
+                System.Numerics.Vector3 palmPosition = ToNumerics(palm.position);
+                bool hasLateral = WaveSample.TryLateral(headPosition, ToNumerics(head.rotation), palmPosition, out lateral);
+                eligible = hasLateral
+                    && WaveSample.IsRaised(headPosition, palmPosition, settings.MaxDropBelowHead)
+                    && WaveSample.IsOpen(palmPosition, ToNumerics(index.position), ToNumerics(middle.position), settings.OpenHandDistance)
+                    && Vector3.Dot(offset, head.forward) > 0.05f
                     && offset.sqrMagnitude < 1.2f * 1.2f
-                    && Vector3.Distance(palm.position, _ghostCenter.position) < 1.25f
-                    && Vector3.Distance(index.position, palm.position) > 0.1f
-                    && Vector3.Distance(middle.position, palm.position) > 0.1f;
+                    && Vector3.Distance(palm.position, _ghostCenter.position) < 1.25f;
             }
 #if UNITY_EDITOR
             if (_simulation && hand == Handedness.Right && Keyboard.current.gKey.isPressed)
@@ -137,6 +149,35 @@ namespace FestivalSIM.Interaction.Toolkit
             return _gestures.Wave(now, hand == Handedness.Left, eligible, lateral);
         }
 
+        WaveSettings WaveSettingsInUse
+        {
+            get
+            {
+                if (_waveSettings != null)
+                {
+                    return _waveSettings;
+                }
+
+                if (s_defaultWave == null)
+                {
+                    s_defaultWave = ScriptableObject.CreateInstance<WaveSettings>();
+                    s_defaultWave.hideFlags = HideFlags.HideAndDontSave;
+                }
+
+                return s_defaultWave;
+            }
+        }
+
+        static System.Numerics.Vector3 ToNumerics(Vector3 value)
+        {
+            return new System.Numerics.Vector3(value.x, value.y, value.z);
+        }
+
+        static System.Numerics.Quaternion ToNumerics(Quaternion value)
+        {
+            return new System.Numerics.Quaternion(value.x, value.y, value.z, value.w);
+        }
+
         static bool InView(Transform head, Transform target, float distance, float angle)
         {
             if (head == null || target == null) return false;
@@ -146,7 +187,18 @@ namespace FestivalSIM.Interaction.Toolkit
 
         void Summon()
         {
-            if (_spirits == null || _spirits.Length != Homes.Length || !_candle || !_ghostCenter) return;
+            if (_spirits == null || _spirits.Length != Homes.Length || !_candle || !_ghostCenter)
+            {
+                // 配错时吹灭蜡烛也不会出幽灵，记一次错误，免得以为是吹气没认出
+                if (!_reportedBadSpirits)
+                {
+                    _reportedBadSpirits = true;
+                    Debug.LogError("[HalloweenStation] 要配 " + Homes.Length + " 只幽灵、蜡烛和幽灵群中心，现在幽灵 "
+                        + (_spirits == null ? 0 : _spirits.Length) + " 只", this);
+                }
+
+                return;
+            }
             _candle.Extinguish();
             if (_musicToStop != null) _musicToStop.Stop();
             if (_burnSound != null) _burnSound.Stop();
@@ -248,7 +300,7 @@ namespace FestivalSIM.Interaction.Toolkit
             if (CurrentStage == Stage.Complete) message = "幽灵已全部驱散！几秒后蜡烛重新点亮";
             else if (CurrentStage == Stage.Ghosts)
             {
-                HandTracking hands = InteractionSources.Hands;
+                HandTracking hands = FestivalRuntime.Hands;
                 bool tracked = hands != null && hands.isActiveAndEnabled
                     && (hands.IsTracked(Handedness.Left) || hands.IsTracked(Handedness.Right));
                 message = "幽灵剩余 " + RemainingGhosts + " / " + _spirits.Length

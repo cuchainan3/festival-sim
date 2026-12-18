@@ -1,12 +1,17 @@
-namespace FestivalSIM.Interaction.Core
+using FestivalSIM.Interaction.Core;
+using FestivalSIM.Interaction.Toolkit;
+
+namespace FestivalSIM.Halloween
 {
-    // Live and recorded samples use the same temporal recognizers.
+    /// <summary>
+    /// 万圣台的吹气和挥手判断；挥手用框架校准过的规则（扫一下再往回扫），阈值和切换节日的挥手同一份设置
+    /// </summary>
     public sealed class HalloweenGestureState
     {
         public const float BlowThreshold = 0.10f;
         readonly BlowState _blow;
-        readonly WaveRecognizer _left = new WaveRecognizer(0.08f, 0.5f, 0.03f, 3, 0.8f);
-        readonly WaveRecognizer _right = new WaveRecognizer(0.08f, 0.5f, 0.03f, 3, 0.8f);
+        readonly WaveRecognizer _left = new WaveRecognizer();
+        readonly WaveRecognizer _right = new WaveRecognizer();
         public HalloweenGestureState(float threshold = BlowThreshold)
         { _blow = new BlowState(threshold, 0.3f, 0.08f); }
         public bool Blow(float time, float level, bool eligible)
@@ -17,5 +22,14 @@ namespace FestivalSIM.Interaction.Core
         public bool Wave(float time, bool left, bool eligible, float lateral)
             => (left ? _left : _right).Update(time, eligible, lateral);
         public void Reset() { _blow.Reset(); _left.Reset(); _right.Reset(); }
+
+        /// <summary>
+        /// 换挥手的阈值（不清掉正在数的下数）
+        /// </summary>
+        public void ApplyWave(WaveSettings settings)
+        {
+            settings.ApplyTo(_left);
+            settings.ApplyTo(_right);
+        }
     }
 }

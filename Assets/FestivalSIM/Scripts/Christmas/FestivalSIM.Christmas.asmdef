@@ -1,0 +1,22 @@
+{
+    "name": "FestivalSIM.Christmas",
+    "rootNamespace": "FestivalSIM.Christmas",
+    "references": [
+        "FestivalSIM.Flow",
+        "FestivalSIM.Interaction",
+        "Unity.XR.Hands",
+        "Unity.XR.CoreUtils",
+        "Unity.XR.Interaction.Toolkit",
+        "Unity.InputSystem",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -1,7 +1,8 @@
 using System.Collections.Generic;
+using FestivalSIM.Interaction.Toolkit;
 using UnityEngine;
 
-namespace FestivalSIM.Interaction.Toolkit
+namespace FestivalSIM.Christmas
 {
     /// <summary>接触时保持铃口绕挂点轻摆，最后一个接触点离开后自然衰减。触发区保持静止。</summary>
     [DisallowMultipleComponent]

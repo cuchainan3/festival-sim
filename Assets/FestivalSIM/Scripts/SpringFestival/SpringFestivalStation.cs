@@ -1,6 +1,7 @@
+using FestivalSIM.Interaction.Toolkit;
 using UnityEngine;
 
-namespace FestivalSIM.Interaction.Toolkit
+namespace FestivalSIM.SpringFestival
 {
     /// <summary>春节桌。只有拿起火柴的那只手能点火，且只检查火柴头。</summary>
     [DisallowMultipleComponent]
@@ -61,7 +62,24 @@ namespace FestivalSIM.Interaction.Toolkit
             _fuse.sharedMaterial = _fuseColor;
             _matchFire.SetActive(false);
             _fuseFire.SetActive(false);
-            _hint.Show(Instructions);
+            ShowHint(Instructions);
+        }
+
+        // 提示和握拳移动都是可选的，没接时不报空引用
+        void ShowHint(string message)
+        {
+            if (_hint != null)
+            {
+                _hint.Show(message);
+            }
+        }
+
+        void BlockLocomotion(bool blocked)
+        {
+            if (_locomotion != null)
+            {
+                _locomotion.SetInteractionBlocked(this, blocked);
+            }
         }
 
         void Update()
@@ -81,9 +99,9 @@ namespace FestivalSIM.Interaction.Toolkit
                 {
                     CurrentStage = Stage.Held;
                     if (_musicToStop != null) _musicToStop.Stop();
-                    _hint.Show("已拿起火柴  ·  保持捏合\n让红色火柴头碰到左边的烛火");
+                    ShowHint("已拿起火柴  ·  保持捏合\n让红色火柴头碰到左边的烛火");
                 }
-                _locomotion.SetInteractionBlocked(this, near);
+                BlockLocomotion(near);
                 if (!_owner) return;
             }
 
@@ -106,7 +124,7 @@ namespace FestivalSIM.Interaction.Toolkit
                 CurrentStage = Stage.Lit;
                 _head.sharedMaterial = _litMaterial;
                 _matchFire.SetActive(true);
-                _hint.Show("火柴已点燃  ·  继续捏住\n用火柴头碰右边鞭炮顶端的引信");
+                ShowHint("火柴已点燃  ·  继续捏住\n用火柴头碰右边鞭炮顶端的引信");
             }
             else if (CurrentStage == Stage.Lit && Touches(Fuse))
             {
@@ -115,9 +133,9 @@ namespace FestivalSIM.Interaction.Toolkit
                 Grip.gameObject.SetActive(false);
                 _fuse.sharedMaterial = _litMaterial;
                 _fuseFire.SetActive(true);
-                _hint.Show("鞭炮已点燃！\n可以松手了，稍后再试一次");
+                ShowHint("鞭炮已点燃！\n可以松手了，稍后再试一次");
                 _resetAt = Time.time + _completeSeconds;
-                _locomotion.SetInteractionBlocked(this, false);
+                BlockLocomotion(false);
             }
         }
 
@@ -153,22 +171,22 @@ namespace FestivalSIM.Interaction.Toolkit
             _match.detectCollisions = true;
             _match.isKinematic = false;
             _resetAt = Time.time + _retrySeconds;
-            _hint.Show("火柴掉落\n请重新捏起一根火柴");
-            _locomotion.SetInteractionBlocked(this, false);
+            ShowHint("火柴掉落\n请重新捏起一根火柴");
+            BlockLocomotion(false);
         }
 
         void Interrupt()
         {
             if (_owner) Drop();
             _leftReady = _rightReady = false;
-            if (_locomotion) _locomotion.SetInteractionBlocked(this, false);
+            BlockLocomotion(false);
         }
 
         void OnApplicationFocus(bool focused) { if (!focused) Interrupt(); }
         void OnApplicationPause(bool paused) { if (paused) Interrupt(); }
         void OnDisable()
         {
-            if (_locomotion) _locomotion.SetInteractionBlocked(this, false);
+            BlockLocomotion(false);
             _owner = null;
         }
     }

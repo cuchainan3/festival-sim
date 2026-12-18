@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace FestivalSIM.Interaction.Toolkit
+namespace FestivalSIM.Halloween
 {
     /// <summary>Each spirit has its own gesture, tilt, timing and continuous cloth sleeves.</summary>
     public sealed class LittleSpirit : MonoBehaviour

@@ -16,6 +16,7 @@
         "FestivalSIM.Flow",
         "FestivalSIM.Flow.EditorTools",
         "FestivalSIM.Classroom",
+        "FestivalSIM.Halloween",
         "FestivalSIM.Classroom.EditorTools",
         "Gsplat",
         "Unity.XR.CoreUtils",
