@@ -3,13 +3,23 @@ using System;
 namespace FestivalSIM.Interaction.Core
 {
     /// <summary>
-    /// 挥手的判断：输入一条随时间变化的横向位置（米），来回挥够几下、每一下够远够快，算一次挥手，之后冷却一会儿
-    /// 一下：从转折点往一个方向移够 strokeDistance，用时不超过 maxStrokeSeconds；往回退够 reversalDistance 才算换向，防抖
+    /// 挥手的判断：输入一条随时间变化的横向位置（米），一次扫接一次反方向的扫（默认两下）算一次挥手，之后冷却一会儿
+    /// 一下：手离开转折点后往一个方向移够 strokeDistance，用时不超过 maxStrokeSeconds；往回退够 reversalDistance 才算换向，防抖
+    /// 换向后要在 maxPauseSeconds 内动起来，反扫才和前一下连上；停太久的反扫当作新的第一下
+    /// 默认值按 2026-12-08 录到的 8 次单扫定（每下 0.18～0.29 米），见挥手校准小规划
     /// </summary>
     public sealed class WaveRecognizer
     {
+        public const float DefaultStrokeDistance = 0.12f;
+        public const float DefaultMaxStrokeSeconds = 1.0f;
+        public const float DefaultMaxPauseSeconds = 0.5f;
+        public const float DefaultReversalDistance = 0.03f;
+        public const int DefaultStrokesPerWave = 2;
+        public const float DefaultCooldownSeconds = 1.5f;
+
         readonly float _strokeDistance;
         readonly float _maxStrokeSeconds;
+        readonly float _maxPauseSeconds;
         readonly float _reversalDistance;
         readonly int _strokesPerWave;
         readonly float _cooldownSeconds;
@@ -18,24 +28,35 @@ namespace FestivalSIM.Interaction.Core
         int _direction;
         float _turnPosition;
         float _turnTime;
+        float _leaveTime;
         float _extreme;
         float _extremeTime;
+        float _nearExtremeTime;
         bool _strokeCounted;
         int _strokes;
         float _cooldownUntil = float.NegativeInfinity;
 
-        public WaveRecognizer(float strokeDistance, float maxStrokeSeconds, float reversalDistance, int strokesPerWave, float cooldownSeconds)
+        public WaveRecognizer(float strokeDistance, float maxStrokeSeconds, float maxPauseSeconds, float reversalDistance, int strokesPerWave, float cooldownSeconds)
         {
-            if (!(strokeDistance > 0f) || !(maxStrokeSeconds > 0f) || !(reversalDistance > 0f) || strokesPerWave < 1 || cooldownSeconds < 0f)
+            if (!(strokeDistance > 0f) || !(maxStrokeSeconds > 0f) || !(maxPauseSeconds >= 0f) || !(reversalDistance > 0f) || strokesPerWave < 1 || cooldownSeconds < 0f)
             {
-                throw new ArgumentOutOfRangeException(nameof(strokeDistance), "距离、时长要大于 0，下数至少 1，冷却不能为负");
+                throw new ArgumentOutOfRangeException(nameof(strokeDistance), "距离、时长要大于 0，停顿不能为负，下数至少 1，冷却不能为负");
             }
 
             _strokeDistance = strokeDistance;
             _maxStrokeSeconds = maxStrokeSeconds;
+            _maxPauseSeconds = maxPauseSeconds;
             _reversalDistance = reversalDistance;
             _strokesPerWave = strokesPerWave;
             _cooldownSeconds = cooldownSeconds;
+        }
+
+        /// <summary>
+        /// 用默认值
+        /// </summary>
+        public WaveRecognizer()
+            : this(DefaultStrokeDistance, DefaultMaxStrokeSeconds, DefaultMaxPauseSeconds, DefaultReversalDistance, DefaultStrokesPerWave, DefaultCooldownSeconds)
+        {
         }
 
         /// <summary>
@@ -59,6 +80,7 @@ namespace FestivalSIM.Interaction.Core
                 _active = true;
                 _turnPosition = position;
                 _turnTime = time;
+                _leaveTime = time;
                 return false;
             }
 
@@ -71,10 +93,15 @@ namespace FestivalSIM.Interaction.Core
             {
                 _extreme = position;
                 _extremeTime = time;
+                _nearExtremeTime = time;
             }
             else if ((_extreme - position) * _direction >= _reversalDistance)
             {
                 Reverse(time, position);
+            }
+            else
+            {
+                _nearExtremeTime = time;
             }
 
             return CheckStroke(time, position);
@@ -89,24 +116,26 @@ namespace FestivalSIM.Interaction.Core
             _cooldownUntil = float.NegativeInfinity;
         }
 
-        // 手还停在起点附近时不断刷新起点的时间，第一下从真正开始动的时候算
+        // 手还停在起点附近时不断刷新离开的时间，第一下从真正开始动的时候算
         bool StartMoving(float time, float position)
         {
             float offset = position - _turnPosition;
             if (Math.Abs(offset) < _reversalDistance)
             {
                 _turnTime = time;
+                _leaveTime = time;
                 return false;
             }
 
             _direction = Math.Sign(offset);
             _extreme = position;
             _extremeTime = time;
+            _nearExtremeTime = time;
             _strokeCounted = false;
             return CheckStroke(time, position);
         }
 
-        // 往回退够了：刚才的最远点成为新的转折点；刚才那一下没够远够快的话从头数
+        // 往回退够了：刚才的最远点成为新的转折点，最后一次还在它附近的时刻算反扫开始动；刚才那一下没够远够快的话从头数
         void Reverse(float time, float position)
         {
             if (!_strokeCounted)
@@ -116,9 +145,11 @@ namespace FestivalSIM.Interaction.Core
 
             _turnPosition = _extreme;
             _turnTime = _extremeTime;
+            _leaveTime = _nearExtremeTime;
             _direction = -_direction;
             _extreme = position;
             _extremeTime = time;
+            _nearExtremeTime = time;
             _strokeCounted = false;
         }
 
@@ -130,10 +161,15 @@ namespace FestivalSIM.Interaction.Core
             }
 
             _strokeCounted = true;
-            if (time - _turnTime > _maxStrokeSeconds)
+            if (time - _leaveTime > _maxStrokeSeconds)
             {
                 _strokes = 0;
                 return false;
+            }
+
+            if (_strokes > 0 && _leaveTime - _turnTime > _maxPauseSeconds)
+            {
+                _strokes = 0;
             }
 
             _strokes++;

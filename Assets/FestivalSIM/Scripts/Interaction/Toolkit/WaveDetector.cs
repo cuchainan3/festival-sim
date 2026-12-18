@@ -8,7 +8,8 @@ using UnityEngine.XR.Hands;
 namespace FestivalSIM.Interaction.Toolkit
 {
     /// <summary>
-    /// 两只手的挥手：手张开、举到不低于头以下一定距离时，把手掌相对头的水平横向位置交给 WaveRecognizer，来回挥够几下发一次事件
+    /// 两只手的挥手：手张开、举到不低于头以下一定距离时，把手掌相对头的水平横向位置交给 WaveRecognizer，
+    /// 一次扫接一次反扫发一次事件；横向位置和条件由 WaveSample 算，回放录制数据时用的是同一份
     /// 要求手张开，是为了不把"握拳左右移"当成挥手；主场景里有一个，接到节日切换上
     /// </summary>
     public sealed class WaveDetector : MonoBehaviour
@@ -19,25 +20,28 @@ namespace FestivalSIM.Interaction.Toolkit
         HandTracking _hands;
 
         [SerializeField, Tooltip("每一下至少横移这么远（米）")]
-        float _strokeDistance = 0.08f;
+        float _strokeDistance = WaveRecognizer.DefaultStrokeDistance;
 
-        [SerializeField, Tooltip("每一下最多用这么久（秒）")]
-        float _maxStrokeSeconds = 0.5f;
+        [SerializeField, Tooltip("每一下从开始动到移够距离最多用这么久（秒）")]
+        float _maxStrokeSeconds = WaveRecognizer.DefaultMaxStrokeSeconds;
+
+        [SerializeField, Tooltip("换向后多久内动起来，反扫才和前一下连上（秒）")]
+        float _maxPauseSeconds = WaveRecognizer.DefaultMaxPauseSeconds;
 
         [SerializeField, Tooltip("往回退这么多才算换向（米），防抖")]
-        float _reversalDistance = 0.03f;
+        float _reversalDistance = WaveRecognizer.DefaultReversalDistance;
 
-        [SerializeField, Tooltip("连续几下算一次挥手")]
-        int _strokesPerWave = 3;
+        [SerializeField, Tooltip("连续几下算一次挥手（一扫一反扫是 2）")]
+        int _strokesPerWave = WaveRecognizer.DefaultStrokesPerWave;
 
         [SerializeField, Tooltip("挥手一次后多久内不再算（秒）")]
-        float _cooldownSeconds = 1.5f;
+        float _cooldownSeconds = WaveRecognizer.DefaultCooldownSeconds;
 
         [SerializeField, Tooltip("手掌低于头这么多（米）就不算")]
-        float _maxDropBelowHead = 0.5f;
+        float _maxDropBelowHead = WaveSample.DefaultMaxDropBelowHead;
 
         [SerializeField, Tooltip("食指尖、中指尖离手掌都超过它（米）算手张开")]
-        float _openHandDistance = 0.1f;
+        float _openHandDistance = WaveSample.DefaultOpenHandDistance;
 
         [SerializeField]
         UnityEvent _onWaved = new UnityEvent();
@@ -75,7 +79,7 @@ namespace FestivalSIM.Interaction.Toolkit
 
         WaveRecognizer NewRecognizer()
         {
-            return new WaveRecognizer(_strokeDistance, _maxStrokeSeconds, _reversalDistance, _strokesPerWave, _cooldownSeconds);
+            return new WaveRecognizer(_strokeDistance, _maxStrokeSeconds, _maxPauseSeconds, _reversalDistance, _strokesPerWave, _cooldownSeconds);
         }
 
         void Sample(HandTracking hands, Transform head, Handedness hand, WaveRecognizer recognizer, float time)
@@ -83,14 +87,15 @@ namespace FestivalSIM.Interaction.Toolkit
             bool eligible = false;
             float lateral = 0f;
             Vector3 palm = Vector3.zero;
-            Vector3 right = head.right;
-            right.y = 0f;
-            if (right.sqrMagnitude > 1e-6f && hands.TryGetJointPose(hand, XRHandJointID.Palm, out Pose palmPose))
+            if (hands.TryGetJointPose(hand, XRHandJointID.Palm, out Pose palmPose))
             {
                 palm = palmPose.position;
-                Vector3 offset = palm - head.position;
-                lateral = Vector3.Dot(offset, right.normalized);
-                eligible = offset.y >= -_maxDropBelowHead && IsOpen(hands, hand, palm);
+                System.Numerics.Vector3 headPosition = ToNumerics(head.position);
+                System.Numerics.Vector3 palmPosition = ToNumerics(palm);
+                if (WaveSample.TryLateral(headPosition, ToNumerics(head.rotation), palmPosition, out lateral))
+                {
+                    eligible = WaveSample.IsRaised(headPosition, palmPosition, _maxDropBelowHead) && IsOpen(hands, hand, palmPosition);
+                }
             }
 
             if (!recognizer.Update(time, eligible, lateral))
@@ -102,14 +107,21 @@ namespace FestivalSIM.Interaction.Toolkit
             _onWaved.Invoke();
         }
 
-        bool IsOpen(HandTracking hands, Handedness hand, Vector3 palm)
+        bool IsOpen(HandTracking hands, Handedness hand, System.Numerics.Vector3 palm)
         {
-            return IsExtended(hands, hand, XRHandJointID.IndexTip, palm) && IsExtended(hands, hand, XRHandJointID.MiddleTip, palm);
+            return hands.TryGetJointPose(hand, XRHandJointID.IndexTip, out Pose index)
+                && hands.TryGetJointPose(hand, XRHandJointID.MiddleTip, out Pose middle)
+                && WaveSample.IsOpen(palm, ToNumerics(index.position), ToNumerics(middle.position), _openHandDistance);
         }
 
-        bool IsExtended(HandTracking hands, Handedness hand, XRHandJointID tip, Vector3 palm)
+        static System.Numerics.Vector3 ToNumerics(Vector3 value)
         {
-            return hands.TryGetJointPose(hand, tip, out Pose pose) && (pose.position - palm).sqrMagnitude > _openHandDistance * _openHandDistance;
+            return new System.Numerics.Vector3(value.x, value.y, value.z);
+        }
+
+        static System.Numerics.Quaternion ToNumerics(Quaternion value)
+        {
+            return new System.Numerics.Quaternion(value.x, value.y, value.z, value.w);
         }
     }
 }

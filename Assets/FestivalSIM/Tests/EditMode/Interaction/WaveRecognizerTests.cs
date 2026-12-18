@@ -8,7 +8,8 @@ namespace FestivalSIM.Tests.EditMode
 {
     /// <summary>
     /// 挥手的判断：用造出来的横向轨迹（90 帧每秒）喂给 WaveRecognizer，数它报了几次挥手
-    /// 参数和 WaveDetector 的默认值相同：一下 8 厘米、不超过 0.5 秒，回退 3 厘米算换向，三下一次，冷却 1.5 秒
+    /// 用默认参数：一下 12 厘米、从开始动到移够不超过 1 秒，换向后 0.5 秒内动起来才连上，回退 3 厘米算换向，一扫一反扫一次，冷却 1.5 秒
+    /// 轨迹照 2026-12-08 录到的单扫的样子造：一扫约 0.2 米、0.6 秒
     /// </summary>
     public class WaveRecognizerTests
     {
@@ -16,7 +17,7 @@ namespace FestivalSIM.Tests.EditMode
 
         static WaveRecognizer NewRecognizer()
         {
-            return new WaveRecognizer(0.08f, 0.5f, 0.03f, 3, 1.5f);
+            return new WaveRecognizer();
         }
 
         static int CountWaves(Func<float, float> position, float seconds)
@@ -47,8 +48,14 @@ namespace FestivalSIM.Tests.EditMode
             return time => time < 0.5f ? 0f : amplitude * (float)Math.Sin(2 * Math.PI * cycles * (time - 0.5f));
         }
 
-        // 静止 0.5 秒后按给定的几段直线移动，每段 0.3 秒
+        // 静止 0.5 秒后按给定的几段直线移动，每段 0.6 秒（录到的单扫 0.41～1.12 秒）
         static Func<float, float> Strokes(params float[] moves)
+        {
+            return Strokes(0.6f, 0f, moves);
+        }
+
+        // 静止 0.5 秒后按给定的几段直线移动，每段 strokeSeconds 秒，段与段之间停 pauseSeconds 秒
+        static Func<float, float> Strokes(float strokeSeconds, float pauseSeconds, params float[] moves)
         {
             return time =>
             {
@@ -61,8 +68,8 @@ namespace FestivalSIM.Tests.EditMode
                         break;
                     }
 
-                    position += move * Math.Min(elapsed, 0.3f) / 0.3f;
-                    elapsed -= 0.3f;
+                    position += move * Math.Min(elapsed, strokeSeconds) / strokeSeconds;
+                    elapsed -= strokeSeconds + pauseSeconds;
                 }
 
                 return position;
@@ -70,9 +77,30 @@ namespace FestivalSIM.Tests.EditMode
         }
 
         [Test]
+        public void ThereAndBack_IsOneWave()
+        {
+            Assert.That(CountWaves(Strokes(0.2f, -0.2f), 3f), Is.EqualTo(1));
+            Assert.That(CountWaves(Strokes(-0.2f, 0.2f), 3f), Is.EqualTo(1), "先往哪边都行");
+        }
+
+        [Test]
+        public void ThereAndBack_WithShortPause_IsOneWave()
+        {
+            Assert.That(CountWaves(Strokes(0.6f, 0.3f, 0.2f, -0.2f), 3f), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void ThereAndBack_WithLongPause_IsNotAWave()
+        {
+            // 扫过去停 1 秒才扫回来：反扫当作新的第一下
+            Assert.That(CountWaves(Strokes(0.6f, 1f, 0.2f, -0.2f), 4f), Is.EqualTo(0));
+        }
+
+        [Test]
         public void RightLeftRight_IsOneWave()
         {
-            Assert.That(CountWaves(Strokes(0.15f, -0.15f, 0.15f), 3f), Is.EqualTo(1));
+            // 挥满一来回后进冷却，第三下不再算
+            Assert.That(CountWaves(Strokes(0.2f, -0.2f, 0.2f), 3f), Is.EqualTo(1));
         }
 
         [Test]
@@ -90,9 +118,10 @@ namespace FestivalSIM.Tests.EditMode
         }
 
         [Test]
-        public void ThereAndBack_IsNotAWave()
+        public void ShortThereAndBack_IsNotAWave()
         {
-            Assert.That(CountWaves(Strokes(0.2f, -0.2f), 3f), Is.EqualTo(0));
+            // 每下 10 厘米，不够 12 厘米
+            Assert.That(CountWaves(Strokes(0.1f, -0.1f), 3f), Is.EqualTo(0));
         }
 
         [Test]
@@ -104,8 +133,8 @@ namespace FestivalSIM.Tests.EditMode
         [Test]
         public void SlowSwaying_IsNotAWave()
         {
-            // 0.3 个来回每秒：每一下要一秒多
-            Assert.That(CountWaves(Sine(0.15f, 0.3f), 6f), Is.EqualTo(0));
+            // 每一下 0.2 米要走 3 秒，从开始动到移够 12 厘米超过 1 秒
+            Assert.That(CountWaves(Strokes(3f, 0f, 0.2f, -0.2f, 0.2f), 10f), Is.EqualTo(0));
         }
 
         [Test]
@@ -118,8 +147,8 @@ namespace FestivalSIM.Tests.EditMode
         [Test]
         public void IneligibleSamples_RestartTheCount()
         {
-            // 挥到第二下时手放下了一帧以上：放下之前的不算，之后重新数
-            int waves = CountWaves(Strokes(0.15f, -0.15f, 0.15f), 3f, time => time < 0.95f || time > 1.0f);
+            // 反扫一半时手放下了一阵：放下之前的不算，之后剩下的半下不够远
+            int waves = CountWaves(Strokes(0.2f, -0.2f), 3f, time => time < 1.3f || time > 1.45f);
             Assert.That(waves, Is.EqualTo(0));
         }
 
@@ -134,8 +163,9 @@ namespace FestivalSIM.Tests.EditMode
         [Test]
         public void InvalidParameters_Throw()
         {
-            Assert.Throws<ArgumentOutOfRangeException>(() => new WaveRecognizer(0f, 0.5f, 0.03f, 3, 1f));
-            Assert.Throws<ArgumentOutOfRangeException>(() => new WaveRecognizer(0.08f, 0.5f, 0.03f, 0, 1f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new WaveRecognizer(0f, 1f, 0.5f, 0.03f, 2, 1f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new WaveRecognizer(0.12f, 1f, 0.5f, 0.03f, 0, 1f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new WaveRecognizer(0.12f, 1f, -0.1f, 0.03f, 2, 1f));
         }
 
         [Test]
