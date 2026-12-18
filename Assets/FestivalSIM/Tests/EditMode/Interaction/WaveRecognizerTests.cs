@@ -8,7 +8,7 @@ namespace FestivalSIM.Tests.EditMode
 {
     /// <summary>
     /// 挥手的判断：用造出来的横向轨迹（90 帧每秒）喂给 WaveRecognizer，数它报了几次挥手
-    /// 用默认参数：一下 12 厘米、从开始动到移够不超过 1 秒，换向后 0.5 秒内动起来才连上，回退 3 厘米算换向，一扫一反扫一次，冷却 1.5 秒
+    /// 用默认参数：一下 15 厘米、从开始动到移够不超过 0.8 秒，换向后 0.8 秒内动起来才连上，回退 3 厘米算换向，一扫一反扫一次，冷却 1.5 秒
     /// 轨迹照 2026-12-08 录到的单扫的样子造：一扫约 0.2 米、0.6 秒
     /// </summary>
     public class WaveRecognizerTests
@@ -92,8 +92,8 @@ namespace FestivalSIM.Tests.EditMode
         [Test]
         public void ThereAndBack_WithLongPause_IsNotAWave()
         {
-            // 扫过去停 1 秒才扫回来：反扫当作新的第一下
-            Assert.That(CountWaves(Strokes(0.6f, 1f, 0.2f, -0.2f), 4f), Is.EqualTo(0));
+            // 扫过去停 1.2 秒才扫回来：反扫当作新的第一下
+            Assert.That(CountWaves(Strokes(0.6f, 1.2f, 0.2f, -0.2f), 4f), Is.EqualTo(0));
         }
 
         [Test]
@@ -120,7 +120,7 @@ namespace FestivalSIM.Tests.EditMode
         [Test]
         public void ShortThereAndBack_IsNotAWave()
         {
-            // 每下 10 厘米，不够 12 厘米
+            // 每下 10 厘米，不够 15 厘米
             Assert.That(CountWaves(Strokes(0.1f, -0.1f), 3f), Is.EqualTo(0));
         }
 
@@ -133,7 +133,7 @@ namespace FestivalSIM.Tests.EditMode
         [Test]
         public void SlowSwaying_IsNotAWave()
         {
-            // 每一下 0.2 米要走 3 秒，从开始动到移够 12 厘米超过 1 秒
+            // 每一下 0.2 米要走 3 秒，从开始动到移够 15 厘米超过 0.8 秒
             Assert.That(CountWaves(Strokes(3f, 0f, 0.2f, -0.2f, 0.2f), 10f), Is.EqualTo(0));
         }
 

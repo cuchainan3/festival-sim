@@ -6,13 +6,14 @@ namespace FestivalSIM.Interaction.Core
     /// 挥手的判断：输入一条随时间变化的横向位置（米），一次扫接一次反方向的扫（默认两下）算一次挥手，之后冷却一会儿
     /// 一下：手离开转折点后往一个方向移够 strokeDistance，用时不超过 maxStrokeSeconds；往回退够 reversalDistance 才算换向，防抖
     /// 换向后要在 maxPauseSeconds 内动起来，反扫才和前一下连上；停太久的反扫当作新的第一下
-    /// 默认值按 2026-12-08 录到的 8 次单扫定（每下 0.18～0.29 米），见挥手校准小规划
+    /// 默认值按 2026-12-08 录到的 8 次单扫定（幅度 0.21～0.27 米，离开起点到移够 15 厘米 0.13～0.56 秒，
+    /// 在最远处 3 厘米内磨蹭 0.14～0.37 秒），各留余量；见挥手校准小规划
     /// </summary>
     public sealed class WaveRecognizer
     {
-        public const float DefaultStrokeDistance = 0.12f;
-        public const float DefaultMaxStrokeSeconds = 1.0f;
-        public const float DefaultMaxPauseSeconds = 0.5f;
+        public const float DefaultStrokeDistance = 0.15f;
+        public const float DefaultMaxStrokeSeconds = 0.8f;
+        public const float DefaultMaxPauseSeconds = 0.8f;
         public const float DefaultReversalDistance = 0.03f;
         public const int DefaultStrokesPerWave = 2;
         public const float DefaultCooldownSeconds = 1.5f;
