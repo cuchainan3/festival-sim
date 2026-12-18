@@ -6,6 +6,9 @@
         "UnityEditor.TestRunner",
         "FestivalSIM.Flow",
         "FestivalSIM.Classroom",
+        "FestivalSIM.Halloween",
+        "FestivalSIM.SpringFestival",
+        "FestivalSIM.Christmas",
         "FestivalSIM.Interaction",
         "Unity.XR.Hands",
         "Unity.XR.Interaction.Toolkit"
