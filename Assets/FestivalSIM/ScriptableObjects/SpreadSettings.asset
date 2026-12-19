@@ -61,6 +61,9 @@ MonoBehaviour:
   _defaultFrontEffect: {fileID: 1276103316067474157, guid: 34e3a9163c96afe4da32d1716a6d6146, type: 3}
   _frontPoints: 8000
   _frontBand: 0.2
-  _palmBurst: {fileID: 6005449771516832255, guid: 4ee19f5be64b9da449196ef8dfe4586e, type: 3}
   _defaultStartClip: {fileID: 0}
   _sweepClip: {fileID: 0}
+  _edgeGlowColor: {r: 1, g: 0.85, b: 0.55, a: 1}
+  _edgeGlowIntensity: 0.6
+  _edgeGlowWidth: 0.25
+  _edgeShrink: 0.4
