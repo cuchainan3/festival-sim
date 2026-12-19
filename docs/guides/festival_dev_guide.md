@@ -143,7 +143,7 @@ namespace FestivalSIM.Halloween
 
 - **阈值**：挥手的在 `ScriptableObjects/WaveSettings.asset` 里调（见"调切换效果和挥手的参数"），按录制数据定过；捏合、吹气的在各组件的 Inspector 里调，还是估计值。
 
-**节日自己的代码放 `Scripts/<节日名>/`**（带自己的程序集，菜单"给当前节日建代码目录"建），不要放进 `Scripts/Interaction/`：框架一改就会牵连。素材按类型放 `Models/`、`Textures/`、`Materials/`、`Animations/`、`Prefabs/`、`Audio/`、`Shaders/` 下的节日子目录；`.blend` 源文件、预览图不进项目。
+**节日自己的代码放 `Scripts/<节日名>/`**（带自己的程序集，菜单"给当前节日建代码目录"建），不要放进 `Scripts/Interaction/`：框架一改就会牵连。素材按类型放 `Models/`、`Textures/`、`Materials/`、`Animations/`、`Prefabs/`、`Audio/`、`Shaders/` 下的节日子目录；同一个东西有几个版本、文件重名时，各放一个子目录（例如 `Models/SpringFestival/瑞狮/`、`瑞狮油画版/`）；`.blend` 源文件、预览图、录屏不进项目，自己留着或交给我们存档。
 
 检查场景 `Scenes/Dev/InteractionCheck.unity` 用到了上面每一样，代码在 `Scripts/InteractionCheck/`（`TouchColorCheck` 是"认出手碰到了自己"的写法），可以照着看。
 
