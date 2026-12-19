@@ -193,7 +193,7 @@ namespace FestivalSIM.Halloween
 
 ## 切换时的光点和声音
 
-挥手切到你的节日时，手掌处先亮一下，扩散的球面扫过墙面、桌面时冒出金色光点。默认的光点在 `Prefabs/Classroom/FrontSparkle.prefab`，起头默认没有声音。想换成自己节日的：
+挥手切到你的节日时，扩散的球面两侧有一圈高光，扫过墙面、桌面时冒出金色光点。默认的光点在 `Prefabs/Classroom/FrontSparkle.prefab`，起头默认没有声音。想换成自己节日的：
 
 1. 做一个带粒子系统（`ParticleSystem`）的预制体，放在你的节日目录里。粒子的样子随意：大小、颜色、寿命、往哪飘。材质用 URP 的粒子着色器（Universal Render Pipeline/Particles/Unlit），透明。
 
@@ -209,7 +209,7 @@ namespace FestivalSIM.Halloween
 
 | 资产 | 管什么 |
 |---|---|
-| `ScriptableObjects/SpreadSettings.asset` | 扩散铺满房间用多久、节奏曲线、房间范围、最长等教室上传、默认光点和数量、光点提前亮的距离、手掌处的光、起头和扩散的声音 |
+| `ScriptableObjects/SpreadSettings.asset` | 扩散铺满房间用多久、节奏曲线、房间范围、最长等教室上传、默认光点和数量（0 就关掉光点）、光点提前亮的距离、起头和扩散的声音、边缘高光的颜色、亮度（0 就关掉高光）、带宽、缩小比例 |
 | `ScriptableObjects/WaveSettings.asset` | 挥手每下多远、多快、往回扫的时限、几下算一次、冷却、手要举多高、手指张多开 |
 
 - **改了就生效**：Play 中改，扩散的参数下一次切换就用，挥手的下一帧就用。不用管超时，切换流程会按当前的时长自己算。
