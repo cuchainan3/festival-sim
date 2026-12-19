@@ -14,26 +14,32 @@ namespace FestivalSIM.SpringFestival
         [SerializeField] FistLocomotion _locomotion;
         [SerializeField] InteractionHint _hint;
         [SerializeField] AudioSource _musicToStop;
+        [SerializeField] AudioSource _burnSound, _crackerSound;
         [SerializeField] Rigidbody _match;
-        [SerializeField] Renderer _head, _fuse;
-        [SerializeField] Transform _flame;
-        [SerializeField] GameObject _matchFire, _fuseFire;
-        [SerializeField] Material _litMaterial;
+        [SerializeField] Transform _head, _fuse, _flame;
+        [SerializeField] Animator _matchAnimator;
+        [SerializeField, Tooltip("按从下到上的顺序播放")] Animator[] _crackerSections;
         [SerializeField, Min(0.01f)] float _pickupRadius = 0.08f;
         [SerializeField, Min(0.01f)] float _contactRadius = 0.055f;
         [SerializeField, Min(0)] float _trackingGrace = 0.12f;
         [SerializeField, Min(0)] float _retrySeconds = 0.65f;
-        [SerializeField, Min(0)] float _completeSeconds = 4f;
+
+        // 原片前 1.28 秒是引信，随后 24 枚每隔约 0.08 秒燃放。下一段从第一枚接上。
+        const float FirstBurst = 1.28f;
+        const float SectionDuration = 1.92f;
+        const string BurstState = "Base Layer.鞭炮燃放";
+        int _section;
+        Transform _burstOrigin;
+        bool _burstStarted;
 
         public Stage CurrentStage { get; private set; }
         public Transform Grip => _match.transform;
-        public Transform MatchHead => _head.transform;
+        public Transform MatchHead => _head;
         public Transform Flame => _flame;
-        public Transform Fuse => _fuse.transform;
+        public Transform Fuse => _fuse;
 
         public const string Instructions = "春节  ·  点鞭炮\n用拇指和食指捏起中间的火柴";
         PinchDetector _owner;
-        Material _headColor, _fuseColor;
         Vector3 _restPosition;
         Quaternion _restRotation;
         float _resetAt, _lastTracked;
@@ -43,14 +49,18 @@ namespace FestivalSIM.SpringFestival
         {
             _restPosition = Grip.localPosition;
             _restRotation = Grip.localRotation;
-            _headColor = _head.sharedMaterial;
-            _fuseColor = _fuse.sharedMaterial;
         }
 
-        void OnEnable() => Restock();
+        void OnEnable()
+        {
+            Restock();
+            if (_burnSound) _burnSound.Play();
+        }
 
         void Restock()
         {
+            if (_crackerSound) _crackerSound.Stop();
+            _burstStarted = false;
             _match.isKinematic = true;
             _match.detectCollisions = false;
             Grip.SetLocalPositionAndRotation(_restPosition, _restRotation);
@@ -58,10 +68,9 @@ namespace FestivalSIM.SpringFestival
             _owner = null;
             _leftReady = _rightReady = false;
             CurrentStage = Stage.Ready;
-            _head.sharedMaterial = _headColor;
-            _fuse.sharedMaterial = _fuseColor;
-            _matchFire.SetActive(false);
-            _fuseFire.SetActive(false);
+            _matchAnimator.Play("Base Layer.火柴静置", 0, 0f);
+            foreach (var section in _crackerSections)
+                section.Play("Base Layer.挂鞭静置", 0, 0f);
             ShowHint(Instructions);
         }
 
@@ -84,8 +93,14 @@ namespace FestivalSIM.SpringFestival
 
         void Update()
         {
+            if (CurrentStage == Stage.Complete)
+            {
+                AdvanceFirecrackers();
+                return;
+            }
+
             if (!Application.isFocused) return;
-            if (CurrentStage == Stage.Dropped || CurrentStage == Stage.Complete)
+            if (CurrentStage == Stage.Dropped)
             {
                 if (Time.time >= _resetAt) Restock();
                 return;
@@ -122,21 +137,54 @@ namespace FestivalSIM.SpringFestival
             if (CurrentStage == Stage.Held && Touches(Flame))
             {
                 CurrentStage = Stage.Lit;
-                _head.sharedMaterial = _litMaterial;
-                _matchFire.SetActive(true);
-                ShowHint("火柴已点燃  ·  继续捏住\n用火柴头碰右边鞭炮顶端的引信");
+                _matchAnimator.Play("Base Layer.火苗摇曳", 0, 0f);
+                ShowHint("火柴已点燃  ·  继续捏住\n用火柴头碰右边挂鞭下方的引信");
             }
             else if (CurrentStage == Stage.Lit && Touches(Fuse))
             {
                 CurrentStage = Stage.Complete;
                 _owner = null;
                 Grip.gameObject.SetActive(false);
-                _fuse.sharedMaterial = _litMaterial;
-                _fuseFire.SetActive(true);
+                _section = 0;
+                PlaySection(0f);
                 ShowHint("鞭炮已点燃！\n可以松手了，稍后再试一次");
-                _resetAt = Time.time + _completeSeconds;
                 BlockLocomotion(false);
             }
+        }
+
+        void PlaySection(float seconds)
+        {
+            var animator = _crackerSections[_section];
+            animator.PlayInFixedTime(BurstState, 0, seconds);
+            _burstOrigin = animator.transform.Find("燃放闪光");
+        }
+
+        void AdvanceFirecrackers()
+        {
+            var state = _crackerSections[_section].GetCurrentAnimatorStateInfo(0);
+            if (!state.IsName(BurstState)) return;
+            float seconds = state.normalizedTime * state.length;
+            // 整串共用一段实录。跟随动画的闪光位置，换段时不重播，引信消失也不打断声音。
+            if (_crackerSound)
+            {
+                if (_burstOrigin) _crackerSound.transform.position = _burstOrigin.position;
+                if (!_burstStarted && seconds >= FirstBurst)
+                {
+                    _burstStarted = true;
+                    _crackerSound.Play();
+                }
+            }
+            if (_section == _crackerSections.Length - 1)
+            {
+                // 等最上方的火星和纸屑散尽再补货。
+                if (state.normalizedTime >= 1f) Restock();
+                return;
+            }
+
+            if (seconds < FirstBurst + SectionDuration) return;
+            // 下段的纸屑继续飘落。保留跨帧的时间差，让下一段按原节奏接力。
+            _section++;
+            PlaySection(seconds - SectionDuration);
         }
 
         bool TryPickUp(PinchDetector hand, ref bool opened, ref bool near)
@@ -166,8 +214,7 @@ namespace FestivalSIM.SpringFestival
         {
             CurrentStage = Stage.Dropped;
             _owner = null;
-            _head.sharedMaterial = _headColor;
-            _matchFire.SetActive(false);
+            _matchAnimator.Play("Base Layer.火柴静置", 0, 0f);
             _match.detectCollisions = true;
             _match.isKinematic = false;
             _resetAt = Time.time + _retrySeconds;
@@ -186,6 +233,8 @@ namespace FestivalSIM.SpringFestival
         void OnApplicationPause(bool paused) { if (paused) Interrupt(); }
         void OnDisable()
         {
+            if (_burnSound) _burnSound.Stop();
+            if (_crackerSound) _crackerSound.Stop();
             BlockLocomotion(false);
             _owner = null;
         }
