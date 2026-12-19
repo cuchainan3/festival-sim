@@ -1,11 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 namespace FestivalSIM.Interaction.Core
 {
     /// <summary>
     /// 挥手的手型：从一只手 19 个关节的位置算 7 项和手在哪、朝哪转无关的量，和录制的挥手手型比
-    /// 标准是 2026-12-08 录的八次挥手（一个人、右手）：每项取八次各自平均的平均，允许偏离按这一项在录制里的标准差乘倍数
+    /// 标准是 2026-12-08 录的八次挥手（一个人、右手）里的每一帧（WaveHandShapeReference）：各项按标准差归一化后，离最近的一帧够近才算对
     /// 游戏里的 WaveHandSampler 和回放录制数据的命令都用这里，两边算得一样
     /// </summary>
     public static class WaveHandShape
@@ -47,17 +48,7 @@ namespace FestivalSIM.Interaction.Core
             "食指伸直", "中指伸直", "无名指伸直", "小指伸直", "拇指张开（度）", "手指张开（度）", "掌心朝前",
         };
 
-        /// <summary>
-        /// 八次挥手各项的标准值（由 WaveReplayCommand 从录制数据算出，回放时会重算比对）
-        /// </summary>
-        public static readonly float[] RecordedMean = { 0.9312f, 0.8868f, 0.8874f, 0.9165f, 21.8424f, 21.8149f, -0.7238f };
-
-        /// <summary>
-        /// 八次挥手全部帧里各项的标准差
-        /// </summary>
-        public static readonly float[] RecordedDeviation = { 0.1692f, 0.2166f, 0.2125f, 0.1654f, 20.6888f, 14.7838f, 0.1794f };
-
-        public const float DefaultTolerance = 1.5f;
+        public const float DefaultMaxDistance = 1f;
         public const float DefaultMinRatio = 0.5f;
 
         static readonly Joint[][] Fingers =
@@ -117,27 +108,101 @@ namespace FestivalSIM.Interaction.Core
         }
 
         /// <summary>
-        /// 每一项都离标准值不超过 tolerance 倍标准差才算手型对
+        /// 和参考手型比：各项除以 scale 后，离 references（每 7 个数一帧）里最近的一帧的距离不超过 maxDistance 才算对
         /// </summary>
-        public static bool Matches(float[] features, float[] mean, float[] deviation, float tolerance)
+        public static bool Matches(float[] features, float[] references, float[] scale, float maxDistance)
         {
-            for (int i = 0; i < FeatureCount; i++)
+            float limit = maxDistance * maxDistance;
+            for (int start = 0; start + FeatureCount <= references.Length; start += FeatureCount)
             {
-                if (Math.Abs(features[i] - mean[i]) > tolerance * deviation[i])
+                float sum = 0f;
+                for (int i = 0; i < FeatureCount && sum <= limit; i++)
                 {
-                    return false;
+                    float d = (features[i] - references[start + i]) / scale[i];
+                    sum += d * d;
+                }
+
+                if (sum <= limit)
+                {
+                    return true;
                 }
             }
 
-            return true;
+            return false;
         }
 
         /// <summary>
         /// 和录制的八次挥手比
         /// </summary>
-        public static bool MatchesRecorded(float[] features, float tolerance)
+        public static bool MatchesRecorded(float[] features, float maxDistance)
         {
-            return Matches(features, RecordedMean, RecordedDeviation, tolerance);
+            return Matches(features, WaveHandShapeReference.Frames, WaveHandShapeReference.Scale, maxDistance);
+        }
+
+        /// <summary>
+        /// 各项的标准差，用来把 7 项归一化到差不多的尺度
+        /// </summary>
+        public static float[] Scale(IReadOnlyList<float[]> frames)
+        {
+            float[] scale = new float[FeatureCount];
+            for (int i = 0; i < FeatureCount; i++)
+            {
+                double mean = 0;
+                foreach (float[] frame in frames)
+                {
+                    mean += frame[i];
+                }
+
+                mean /= frames.Count;
+                double variance = 0;
+                foreach (float[] frame in frames)
+                {
+                    variance += (frame[i] - mean) * (frame[i] - mean);
+                }
+
+                scale[i] = (float)Math.Sqrt(variance / frames.Count);
+            }
+
+            return scale;
+        }
+
+        /// <summary>
+        /// 把录制的挥手帧做成参考：去掉 maxDistance 内其他帧不到 minNeighbors 个的孤立帧（多是追踪抖出来的），其余按顺序排成一串
+        /// </summary>
+        public static float[] BuildReference(IReadOnlyList<float[]> frames, float[] scale, float maxDistance, int minNeighbors)
+        {
+            List<float> kept = new List<float>();
+            float limit = maxDistance * maxDistance;
+            for (int a = 0; a < frames.Count; a++)
+            {
+                int neighbors = 0;
+                for (int b = 0; b < frames.Count && neighbors < minNeighbors; b++)
+                {
+                    if (a != b && SquaredDistance(frames[a], frames[b], scale) <= limit)
+                    {
+                        neighbors++;
+                    }
+                }
+
+                if (neighbors >= minNeighbors)
+                {
+                    kept.AddRange(frames[a]);
+                }
+            }
+
+            return kept.ToArray();
+        }
+
+        static float SquaredDistance(float[] a, float[] b, float[] scale)
+        {
+            float sum = 0f;
+            for (int i = 0; i < FeatureCount; i++)
+            {
+                float d = (a[i] - b[i]) / scale[i];
+                sum += d * d;
+            }
+
+            return sum;
         }
 
         static bool TryAngle(Vector3 a, Vector3 b, out float degrees)

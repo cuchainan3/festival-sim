@@ -30,8 +30,8 @@ namespace FestivalSIM.Interaction.Toolkit
         [SerializeField, Min(0f), Tooltip("手掌低于头多少米就不算")]
         float _maxDropBelowHead = WaveSample.DefaultMaxDropBelowHead;
 
-        [SerializeField, Min(0.1f), Tooltip("手型每一项最多偏离录制挥手的平均值几倍标准差；越小越严")]
-        float _handShapeTolerance = WaveHandShape.DefaultTolerance;
+        [SerializeField, Min(0.1f), Tooltip("手型离录制的挥手里最近的一帧最多多远才算对（各项按录制里的标准差归一化）；越小越严")]
+        float _handShapeDistance = WaveHandShape.DefaultMaxDistance;
 
         [SerializeField, Range(0f, 1f), Tooltip("每一下里手型对的帧至少占多少；挥得快时追踪会抖，不要求每一帧都对")]
         float _minHandShapeRatio = WaveHandShape.DefaultMinRatio;
@@ -43,7 +43,7 @@ namespace FestivalSIM.Interaction.Toolkit
         public int StrokesPerWave => _strokesPerWave;
         public float CooldownSeconds => _cooldownSeconds;
         public float MaxDropBelowHead => _maxDropBelowHead;
-        public float HandShapeTolerance => _handShapeTolerance;
+        public float HandShapeDistance => _handShapeDistance;
         public float MinHandShapeRatio => _minHandShapeRatio;
 
         /// <summary>

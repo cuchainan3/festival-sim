@@ -53,7 +53,7 @@ namespace FestivalSIM.Interaction.Toolkit
             palm = palmPose.position;
             handShape = ReadJoints(hands, hand)
                 && WaveHandShape.TryMeasure(_joints, hand == Handedness.Left, ToNumerics(head.forward), _features)
-                && WaveHandShape.MatchesRecorded(_features, settings.HandShapeTolerance);
+                && WaveHandShape.MatchesRecorded(_features, settings.HandShapeDistance);
             System.Numerics.Vector3 headPosition = ToNumerics(head.position);
             System.Numerics.Vector3 palmPosition = ToNumerics(palm);
             if (!WaveSample.TryLateral(headPosition, ToNumerics(head.rotation), palmPosition, out lateral))

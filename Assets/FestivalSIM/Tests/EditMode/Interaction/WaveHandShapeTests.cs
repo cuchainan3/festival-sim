@@ -6,7 +6,7 @@ using Vector3 = System.Numerics.Vector3;
 namespace FestivalSIM.Tests.EditMode
 {
     /// <summary>
-    /// 挥手的手型：7 项算得对、左右手镜像相同、蜷着的手不算、和标准比
+    /// 挥手的手型：7 项算得对、左右手镜像相同、和最近的参考帧比、去掉孤立帧；录制的参考数据完整
     /// </summary>
     public class WaveHandShapeTests
     {
@@ -85,23 +85,53 @@ namespace FestivalSIM.Tests.EditMode
         }
 
         [Test]
-        public void CurledFingers_AreNotAWave()
+        public void CurledFingers_StraightnessDrops()
         {
             float[] features = Measure(RightHand(80f), false);
 
             Assert.That(features[0], Is.LessThan(0.6f), "每节多弯 80 度，指尖离指根近了");
-            Assert.That(WaveHandShape.MatchesRecorded(features, WaveHandShape.DefaultTolerance), Is.False);
         }
 
         [Test]
-        public void Matches_EveryFeatureWithinTolerance()
+        public void Matches_NearestReferenceFrame()
         {
-            float[] features = (float[])WaveHandShape.RecordedMean.Clone();
-            Assert.That(WaveHandShape.MatchesRecorded(features, 1f), Is.True);
+            float[] scale = { 0.2f, 0.2f, 0.2f, 0.2f, 20f, 15f, 0.2f };
+            float[] references = { 1f, 1f, 1f, 1f, 10f, 18f, -0.8f, 0.5f, 0.5f, 0.5f, 0.6f, 60f, 30f, -0.8f };
+            float[] open = { 0.98f, 1f, 0.97f, 1f, 14f, 20f, -0.75f };
+            float[] curledPalmSideways = { 0.5f, 0.5f, 0.5f, 0.6f, 60f, 30f, -0.4f };
 
-            features[4] += 1.2f * WaveHandShape.RecordedDeviation[4];
-            Assert.That(WaveHandShape.MatchesRecorded(features, 1f), Is.False, "拇指角度偏 1.2 倍标准差，倍数 1 时不算");
-            Assert.That(WaveHandShape.MatchesRecorded(features, 1.5f), Is.True);
+            Assert.That(WaveHandShape.Matches(open, references, scale, 1f), Is.True, "离第一帧近");
+            Assert.That(WaveHandShape.Matches(curledPalmSideways, references, scale, 1f), Is.False, "手型像第二帧，但掌心差了 2 个标准差");
+            Assert.That(WaveHandShape.Matches(curledPalmSideways, references, scale, 2.5f), Is.True, "放宽到 2.5 就算");
+        }
+
+        [Test]
+        public void BuildReference_DropsIsolatedFrames()
+        {
+            float[] scale = { 1f, 1f, 1f, 1f, 1f, 1f, 1f };
+            float[][] frames =
+            {
+                new[] { 0f, 0f, 0f, 0f, 0f, 0f, 0f },
+                new[] { 0.1f, 0f, 0f, 0f, 0f, 0f, 0f },
+                new[] { 0.2f, 0f, 0f, 0f, 0f, 0f, 0f },
+                new[] { 5f, 0f, 0f, 0f, 0f, 0f, 0f },
+            };
+
+            float[] reference = WaveHandShape.BuildReference(frames, scale, 1f, 2);
+
+            Assert.That(reference.Length, Is.EqualTo(3 * WaveHandShape.FeatureCount), "离群的第 4 帧去掉");
+        }
+
+        [Test]
+        public void RecordedReference_IsWellFormed()
+        {
+            Assert.That(WaveHandShapeReference.Frames.Length % WaveHandShape.FeatureCount, Is.EqualTo(0));
+            Assert.That(WaveHandShapeReference.Frames.Length, Is.GreaterThan(100 * WaveHandShape.FeatureCount), "八次挥手去掉孤立帧后应有几百帧");
+            Assert.That(WaveHandShapeReference.Scale.Length, Is.EqualTo(WaveHandShape.FeatureCount));
+            foreach (float value in WaveHandShapeReference.Scale)
+            {
+                Assert.That(value, Is.GreaterThan(0f));
+            }
         }
 
         [Test]

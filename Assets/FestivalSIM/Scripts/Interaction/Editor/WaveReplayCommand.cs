@@ -18,9 +18,10 @@ namespace FestivalSIM.Interaction.EditorTools
     /// -executeMethod FestivalSIM.Interaction.EditorTools.WaveReplayCommand.Run -recordingsDir 目录 -out 报告.csv
     ///   [-repetitions 每一下的起止.csv] [-labelMap 标签对照.csv] [-pause 拼来回时的停顿秒数]
     ///   [-strokeDistance 米] [-maxStrokeSeconds 秒] [-maxPauseSeconds 秒] [-strokesPerWave 下]
-    ///   [-shapeTolerance 倍数,倍数…] [-shapeRatio 比例,比例…]（给多个值时每种组合各出一行汇总）
+    ///   [-shapeDistance 距离,距离…] [-shapeRatio 比例,比例…]（给多个值时每种组合各出一行汇总）
+    ///   [-writeReference WaveHandShapeReference.cs 的路径]（从录制数据重新生成手型参考）
     /// 报告：每段原样回放触发几次；每一下单扫够不够格、拼成来回认不认得出；别的手势的手型配上挥手的动作触发几次；留一下
-    /// 还从挥手段重算手型的标准，和代码里的 WaveHandShape.RecordedMean、RecordedDeviation 比对
+    /// 还从挥手段重做手型参考，和代码里的 WaveHandShapeReference 比对
     /// 阈值取挥手设置资产（没有时取代码默认值），命令行给的覆盖它
     /// </summary>
     public static class WaveReplayCommand
@@ -65,12 +66,12 @@ namespace FestivalSIM.Interaction.EditorTools
             }
         }
 
-        // 手型的标准和松紧：标准默认是代码里录好的那份，留一下时换成另外 7 下算的；Ratio 是每一下里手型对的帧至少占多少
+        // 手型的参考和松紧：参考默认是代码里录好的那份，留一下时换成另外 7 下做的；Ratio 是每一下里手型对的帧至少占多少
         sealed class ShapeRule
         {
-            public float[] Mean;
-            public float[] Deviation;
-            public float Tolerance;
+            public float[] References;
+            public float[] Scale;
+            public float Distance;
             public float Ratio;
         }
 
@@ -126,7 +127,7 @@ namespace FestivalSIM.Interaction.EditorTools
                 CooldownSeconds = asset != null ? asset.CooldownSeconds : WaveRecognizer.DefaultCooldownSeconds,
                 MaxDropBelowHead = asset != null ? asset.MaxDropBelowHead : WaveSample.DefaultMaxDropBelowHead,
             };
-            List<float> tolerances = FloatListArgument("-shapeTolerance", asset != null ? asset.HandShapeTolerance : WaveHandShape.DefaultTolerance);
+            List<float> distances = FloatListArgument("-shapeDistance", asset != null ? asset.HandShapeDistance : WaveHandShape.DefaultMaxDistance);
             List<float> ratios = FloatListArgument("-shapeRatio", asset != null ? asset.MinHandShapeRatio : WaveHandShape.DefaultMinRatio);
             Debug.Log("[WaveReplay] 阈值来源：" + (asset != null ? WaveSettingsAsset.Path : "代码默认值") + "（命令行给的覆盖它）");
             float pause = FloatArgument("-pause", 0.2f);
@@ -160,13 +161,18 @@ namespace FestivalSIM.Interaction.EditorTools
                 }
             }
 
-            (float[] mean, float[] deviation) recomputed = Template(repShapes);
-            float meanDiff = MaxRelativeDiff(recomputed.mean, WaveHandShape.RecordedMean, WaveHandShape.RecordedDeviation);
-            float deviationDiff = MaxRelativeDiff(recomputed.deviation, WaveHandShape.RecordedDeviation, WaveHandShape.RecordedDeviation);
-            Debug.Log("[WaveReplay] 从 " + repShapes.Count + " 下挥手重算的手型标准：平均 " + string.Join(" ", recomputed.mean.Select(value => Format(value)))
-                + "；标准差 " + string.Join(" ", recomputed.deviation.Select(value => Format(value))));
-            Debug.Log("[WaveReplay] 和代码里的比：平均最多差 " + Format(meanDiff) + " 倍标准差，标准差最多差 " + Format(deviationDiff * 100f) + "%"
-                + (meanDiff > 0.01f || deviationDiff > 0.01f ? "（不一致：把上面的值填进 WaveHandShape）" : "（一致）"));
+            (float[] scale, float[] reference) rebuilt = Reference(repShapes);
+            bool same = rebuilt.reference.Length == WaveHandShapeReference.Frames.Length
+                && MaxDiff(rebuilt.reference, WaveHandShapeReference.Frames) < 1e-3f && MaxDiff(rebuilt.scale, WaveHandShapeReference.Scale) < 1e-3f;
+            Debug.Log("[WaveReplay] 从 " + repShapes.Count + " 下挥手重做手型参考：" + repShapes.Sum(rep => rep.Count) + " 帧里留 " + rebuilt.reference.Length / WaveHandShape.FeatureCount
+                + " 帧（去掉 " + Format(WaveHandShapeReference.NeighborDistance) + " 内邻居不到 " + WaveHandShapeReference.MinNeighbors + " 个的）；标准差 "
+                + string.Join(" ", rebuilt.scale.Select(value => Format(value))) + "；和代码里的" + (same ? "一致" : "不一致（代码里 " + WaveHandShapeReference.Frames.Length / WaveHandShape.FeatureCount + " 帧）"));
+            string referencePath = Argument("-writeReference");
+            if (referencePath != null)
+            {
+                File.WriteAllText(referencePath, ReferenceSource(rebuilt.scale, rebuilt.reference, repShapes.Count, repShapes.Sum(rep => rep.Count)), new UTF8Encoding(false));
+                Debug.Log("[WaveReplay] 写了手型参考 " + referencePath + "；重新编译后再回放一次，按新参考出结果");
+            }
 
             // 别的手势的手型：每种动作两只手所有能算手型的帧
             Dictionary<string, List<float[]>> swapPools = takes.Where(take => take.Action != "wave" && take.Action != "check")
@@ -175,15 +181,15 @@ namespace FestivalSIM.Interaction.EditorTools
                     .Where(sample => sample.Tracked && sample.Shape != null).Select(sample => sample.Shape).ToList());
 
             StringBuilder report = new StringBuilder();
-            report.AppendLine("kind,tolerance,ratio,take,action,hand,rep,value1,value2,value3,detail");
+            report.AppendLine("kind,distance,ratio,take,action,hand,rep,value1,value2,value3,detail");
             StringBuilder grid = new StringBuilder();
-            grid.AppendLine("tolerance,ratio,stroke_ok,pair_ok,long_pause_rejected,loo_pair_ok,raw_triggers_non_wave," + string.Join(",", swapPools.Keys.Select(key => "swap_" + key)));
-            foreach (float tolerance in tolerances)
+            grid.AppendLine("distance,ratio,stroke_ok,pair_ok,long_pause_rejected,loo_pair_ok,raw_triggers_non_wave," + string.Join(",", swapPools.Keys.Select(key => "swap_" + key)));
+            foreach (float distance in distances)
             {
                 foreach (float ratio in ratios)
                 {
-                    ShapeRule shape = new ShapeRule { Mean = WaveHandShape.RecordedMean, Deviation = WaveHandShape.RecordedDeviation, Tolerance = tolerance, Ratio = ratio };
-                    string combo = Format(tolerance) + "," + Format(ratio);
+                    ShapeRule shape = new ShapeRule { References = WaveHandShapeReference.Frames, Scale = WaveHandShapeReference.Scale, Distance = distance, Ratio = ratio };
+                    string combo = Format(distance) + "," + Format(ratio);
                     int rawNonWave = 0;
                     foreach (Take take in takes)
                     {
@@ -211,8 +217,8 @@ namespace FestivalSIM.Interaction.EditorTools
                         bool stroke = Feed(s_settings.Create(1, ratio), sweep.Frames, shape).Count == 1;
                         int pairs = Feed(s_settings.Create(s_settings.StrokesPerWave, ratio), ThereAndBack(sweep.Frames, pause), shape).Count;
                         int longPause = Feed(s_settings.Create(s_settings.StrokesPerWave, ratio), ThereAndBack(sweep.Frames, s_settings.MaxPauseSeconds + 0.3f), shape).Count;
-                        (float[] mean, float[] deviation) others = Template(repShapes.Where((_, index) => index != sweep.RepIndex).ToList());
-                        ShapeRule loo = new ShapeRule { Mean = others.mean, Deviation = others.deviation, Tolerance = tolerance, Ratio = ratio };
+                        (float[] scale, float[] reference) others = Reference(repShapes.Where((_, index) => index != sweep.RepIndex).ToList());
+                        ShapeRule loo = new ShapeRule { References = others.reference, Scale = others.scale, Distance = distance, Ratio = ratio };
                         int looPairs = Feed(s_settings.Create(s_settings.StrokesPerWave, ratio), ThereAndBack(sweep.Frames, pause), loo).Count;
                         strokeOk += stroke ? 1 : 0;
                         pairOk += pairs == 1 ? 1 : 0;
@@ -243,7 +249,7 @@ namespace FestivalSIM.Interaction.EditorTools
                     }
 
                     grid.AppendLine(string.Join(",", combo, Format(strokeOk), Format(pairOk), Format(longPauseRejected), Format(looPairOk), Format(rawNonWave), string.Join(",", swapCells)));
-                    Debug.Log("[WaveReplay] tolerance=" + Format(tolerance) + " ratio=" + Format(ratio) + "：" + sweeps.Count + " 下里单扫够格 " + strokeOk + "、来回认出 " + pairOk
+                    Debug.Log("[WaveReplay] distance=" + Format(distance) + " ratio=" + Format(ratio) + "：" + sweeps.Count + " 下里单扫够格 " + strokeOk + "、来回认出 " + pairOk
                         + "、停太久不算 " + longPauseRejected + "、留一下认出 " + looPairOk + "；别的动作原样回放触发 " + rawNonWave
                         + "；换手型（触发/次数）" + string.Join(" ", swapPools.Keys.Zip(swapCells, (key, cell) => key + "=" + cell)));
                 }
@@ -263,7 +269,7 @@ namespace FestivalSIM.Interaction.EditorTools
             foreach (Sample sample in sequence)
             {
                 bool eligible = sample.Tracked && sample.Placed;
-                bool matched = sample.Shape != null && WaveHandShape.Matches(sample.Shape, shape.Mean, shape.Deviation, shape.Tolerance);
+                bool matched = sample.Shape != null && WaveHandShape.Matches(sample.Shape, shape.References, shape.Scale, shape.Distance);
                 if (recognizer.Update(sample.Time, eligible, sample.Lateral, matched))
                 {
                     triggers.Add(sample.Time);
@@ -276,37 +282,62 @@ namespace FestivalSIM.Interaction.EditorTools
         static float ShapeRate(List<Sample> frames, ShapeRule shape)
         {
             int count = frames.Count(sample => sample.Tracked);
-            int matched = frames.Count(sample => sample.Tracked && sample.Shape != null && WaveHandShape.Matches(sample.Shape, shape.Mean, shape.Deviation, shape.Tolerance));
+            int matched = frames.Count(sample => sample.Tracked && sample.Shape != null && WaveHandShape.Matches(sample.Shape, shape.References, shape.Scale, shape.Distance));
             return count > 0 ? (float)matched / count : 0f;
         }
 
-        // 标准：每项取各下平均的平均；波动取全部帧的标准差（总体标准差）
-        static (float[] mean, float[] deviation) Template(List<List<float[]>> reps)
+        // 参考：各下的帧放在一起，按全部帧的标准差归一化，去掉孤立帧（距离和邻居数取代码里参考的生成参数）
+        static (float[] scale, float[] reference) Reference(List<List<float[]>> reps)
         {
-            int n = WaveHandShape.FeatureCount;
-            float[] mean = new float[n];
-            float[] deviation = new float[n];
-            List<List<float[]>> usable = reps.Where(rep => rep.Count > 0).ToList();
-            List<float[]> all = usable.SelectMany(rep => rep).ToList();
-            for (int i = 0; i < n; i++)
-            {
-                mean[i] = (float)usable.Average(rep => rep.Average(shape => (double)shape[i]));
-                double average = all.Average(shape => (double)shape[i]);
-                deviation[i] = (float)Math.Sqrt(all.Average(shape => (shape[i] - average) * (shape[i] - average)));
-            }
-
-            return (mean, deviation);
+            List<float[]> all = reps.SelectMany(rep => rep).ToList();
+            float[] scale = WaveHandShape.Scale(all);
+            return (scale, WaveHandShape.BuildReference(all, scale, WaveHandShapeReference.NeighborDistance, WaveHandShapeReference.MinNeighbors));
         }
 
-        static float MaxRelativeDiff(float[] a, float[] b, float[] scale)
+        static float MaxDiff(float[] a, float[] b)
         {
             float worst = 0f;
-            for (int i = 0; i < a.Length; i++)
+            for (int i = 0; i < Math.Min(a.Length, b.Length); i++)
             {
-                worst = Math.Max(worst, Math.Abs(a[i] - b[i]) / scale[i]);
+                worst = Math.Max(worst, Math.Abs(a[i] - b[i]));
             }
 
             return worst;
+        }
+
+        static string ReferenceSource(float[] scale, float[] reference, int reps, int frames)
+        {
+            StringBuilder text = new StringBuilder();
+            text.AppendLine("namespace FestivalSIM.Interaction.Core");
+            text.AppendLine("{");
+            text.AppendLine("    /// <summary>");
+            text.AppendLine("    /// 录制的挥手手型：2026-12-08 录的 " + reps + " 下挥手（一个人、右手）共 " + frames + " 帧，去掉孤立帧后留 " + reference.Length / WaveHandShape.FeatureCount + " 帧");
+            text.AppendLine("    /// 由 WaveReplayCommand 的 -writeReference 从录制数据生成，不手改；每帧 7 个数，顺序同 WaveHandShape.FeatureNames");
+            text.AppendLine("    /// </summary>");
+            text.AppendLine("    public static class WaveHandShapeReference");
+            text.AppendLine("    {");
+            text.AppendLine("        public const string Source = \"recordings/2026-12-08 wave_right_001, wave_right_002\";");
+            text.AppendLine("        public const float NeighborDistance = " + Literal(WaveHandShapeReference.NeighborDistance) + ";");
+            text.AppendLine("        public const int MinNeighbors = " + WaveHandShapeReference.MinNeighbors + ";");
+            text.AppendLine();
+            text.AppendLine("        public static readonly float[] Scale = { " + string.Join(", ", scale.Select(Literal)) + " };");
+            text.AppendLine();
+            text.AppendLine("        public static readonly float[] Frames =");
+            text.AppendLine("        {");
+            for (int start = 0; start < reference.Length; start += WaveHandShape.FeatureCount)
+            {
+                text.AppendLine("            " + string.Join(", ", reference.Skip(start).Take(WaveHandShape.FeatureCount).Select(Literal)) + ",");
+            }
+
+            text.AppendLine("        };");
+            text.AppendLine("    }");
+            text.AppendLine("}");
+            return text.ToString();
+        }
+
+        static string Literal(float value)
+        {
+            return value.ToString("0.####", CultureInfo.InvariantCulture) + "f";
         }
 
         // 位置和时间不变，手型从 pool 的 offset 处开始依次换上
