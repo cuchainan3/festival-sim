@@ -58,6 +58,7 @@ namespace FestivalSIM.Interaction.Core
         public static readonly float[] RecordedDeviation = { 0.1692f, 0.2166f, 0.2125f, 0.1654f, 20.6888f, 14.7838f, 0.1794f };
 
         public const float DefaultTolerance = 1.5f;
+        public const float DefaultMinRatio = 0.5f;
 
         static readonly Joint[][] Fingers =
         {

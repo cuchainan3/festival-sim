@@ -21,6 +21,8 @@ namespace FestivalSIM.Halloween
         }
         public bool Wave(float time, bool left, bool eligible, float lateral)
             => (left ? _left : _right).Update(time, eligible, lateral);
+        public bool Wave(float time, bool left, bool eligible, float lateral, bool handShape)
+            => (left ? _left : _right).Update(time, eligible, lateral, handShape);
         public void Reset() { _blow.Reset(); _left.Reset(); _right.Reset(); }
 
         /// <summary>

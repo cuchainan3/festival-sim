@@ -6,7 +6,7 @@ using Vector3 = System.Numerics.Vector3;
 namespace FestivalSIM.Tests.EditMode
 {
     /// <summary>
-    /// 挥手的手型：7 项算得对、左右手镜像相同、蜷着的手不算、和标准比、手型的宽限
+    /// 挥手的手型：7 项算得对、左右手镜像相同、蜷着的手不算、和标准比
     /// </summary>
     public class WaveHandShapeTests
     {
@@ -110,21 +110,6 @@ namespace FestivalSIM.Tests.EditMode
             Vector3[] joints = new Vector3[WaveHandShape.JointCount];
 
             Assert.That(WaveHandShape.TryMeasure(joints, false, Forward, new float[WaveHandShape.FeatureCount]), Is.False, "追踪丢了时关节都在一点");
-        }
-
-        [Test]
-        public void Gate_HoldsForGraceAfterAMatch()
-        {
-            WaveHandShapeGate gate = new WaveHandShapeGate();
-
-            Assert.That(gate.Update(0f, false, 0.2f), Is.False, "还没对上过");
-            Assert.That(gate.Update(0.1f, true, 0.2f), Is.True);
-            Assert.That(gate.Update(0.25f, false, 0.2f), Is.True, "对上后 0.15 秒，在宽限里");
-            Assert.That(gate.Update(0.35f, false, 0.2f), Is.False, "超过宽限");
-
-            gate.Update(0.4f, true, 0.2f);
-            gate.Reset();
-            Assert.That(gate.Update(0.41f, false, 0.2f), Is.False, "重置后要重新对上");
         }
     }
 }

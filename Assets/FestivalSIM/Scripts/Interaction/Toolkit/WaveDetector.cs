@@ -80,7 +80,6 @@ namespace FestivalSIM.Interaction.Toolkit
                 Transform head = hands != null ? hands.Head : null;
                 if (head == null)
                 {
-                    _sampler.Reset();
                     return;
                 }
 
@@ -95,8 +94,8 @@ namespace FestivalSIM.Interaction.Toolkit
 
         void Sample(HandTracking hands, Transform head, WaveSettings settings, Handedness hand, WaveRecognizer recognizer, float time)
         {
-            bool eligible = _sampler.Sample(hands, head, settings, hand, time, out float lateral, out Vector3 palm);
-            if (!recognizer.Update(time, eligible, lateral))
+            bool eligible = _sampler.Sample(hands, head, settings, hand, out float lateral, out bool handShape, out Vector3 palm);
+            if (!recognizer.Update(time, eligible, lateral, handShape))
             {
                 return;
             }

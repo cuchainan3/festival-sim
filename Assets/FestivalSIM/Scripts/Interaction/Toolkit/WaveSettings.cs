@@ -33,8 +33,8 @@ namespace FestivalSIM.Interaction.Toolkit
         [SerializeField, Min(0.1f), Tooltip("手型每一项最多偏离录制挥手的平均值几倍标准差；越小越严")]
         float _handShapeTolerance = WaveHandShape.DefaultTolerance;
 
-        [SerializeField, Min(0f), Tooltip("手型对上后多少秒内中间几帧对不上也照算（挥得快时追踪会抖）")]
-        float _handShapeGraceSeconds = WaveHandShapeGate.DefaultGraceSeconds;
+        [SerializeField, Range(0f, 1f), Tooltip("每一下里手型对的帧至少占多少；挥得快时追踪会抖，不要求每一帧都对")]
+        float _minHandShapeRatio = WaveHandShape.DefaultMinRatio;
 
         public float StrokeDistance => _strokeDistance;
         public float MaxStrokeSeconds => _maxStrokeSeconds;
@@ -44,14 +44,14 @@ namespace FestivalSIM.Interaction.Toolkit
         public float CooldownSeconds => _cooldownSeconds;
         public float MaxDropBelowHead => _maxDropBelowHead;
         public float HandShapeTolerance => _handShapeTolerance;
-        public float HandShapeGraceSeconds => _handShapeGraceSeconds;
+        public float MinHandShapeRatio => _minHandShapeRatio;
 
         /// <summary>
         /// 把阈值交给一个判断对象（不清掉它正在数的下数）
         /// </summary>
         public void ApplyTo(WaveRecognizer recognizer)
         {
-            recognizer.Configure(_strokeDistance, _maxStrokeSeconds, _maxPauseSeconds, _reversalDistance, _strokesPerWave, _cooldownSeconds);
+            recognizer.Configure(_strokeDistance, _maxStrokeSeconds, _maxPauseSeconds, _reversalDistance, _strokesPerWave, _cooldownSeconds, _minHandShapeRatio);
         }
     }
 }

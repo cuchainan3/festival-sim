@@ -206,11 +206,42 @@ namespace FestivalSIM.Tests.EditMode
         }
 
         [Test]
+        public void HandShapeRatio_StrokesNeedEnoughMatchingFrames()
+        {
+            // 一扫一反扫，每一下里手型对的帧占 shareMatching（按帧号取模分布）；要求至少一半
+            Func<float, float> track = Strokes(0.2f, -0.2f);
+            Func<float, int> wavesWith = shareMatching =>
+            {
+                WaveRecognizer recognizer = NewRecognizer();
+                recognizer.Configure(WaveRecognizer.DefaultStrokeDistance, WaveRecognizer.DefaultMaxStrokeSeconds, WaveRecognizer.DefaultMaxPauseSeconds,
+                    WaveRecognizer.DefaultReversalDistance, WaveRecognizer.DefaultStrokesPerWave, WaveRecognizer.DefaultCooldownSeconds, 0.5f);
+                int waves = 0;
+                for (int i = 0; i < (int)(3f * FrameRate); i++)
+                {
+                    float time = i / FrameRate;
+                    bool handShape = (i % 10) < shareMatching * 10f;
+                    if (recognizer.Update(time, true, track(time), handShape))
+                    {
+                        waves++;
+                    }
+                }
+
+                return waves;
+            };
+
+            Assert.That(wavesWith(1f), Is.EqualTo(1), "手型一直对");
+            Assert.That(wavesWith(0.7f), Is.EqualTo(1), "七成的帧对，中间有几帧不对也算");
+            Assert.That(wavesWith(0.3f), Is.EqualTo(0), "三成的帧对，不算");
+            Assert.That(wavesWith(0f), Is.EqualTo(0), "手型一直不对，比如握拳左右移");
+        }
+
+        [Test]
         public void InvalidParameters_Throw()
         {
             Assert.Throws<ArgumentOutOfRangeException>(() => new WaveRecognizer(0f, 1f, 0.5f, 0.03f, 2, 1f));
             Assert.Throws<ArgumentOutOfRangeException>(() => new WaveRecognizer(0.12f, 1f, 0.5f, 0.03f, 0, 1f));
             Assert.Throws<ArgumentOutOfRangeException>(() => new WaveRecognizer(0.12f, 1f, -0.1f, 0.03f, 2, 1f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new WaveRecognizer().Configure(0.15f, 0.8f, 0.8f, 0.03f, 2, 1.5f, 1.2f));
         }
 
         [Test]

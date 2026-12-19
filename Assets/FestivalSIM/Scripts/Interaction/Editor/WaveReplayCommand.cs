@@ -14,11 +14,11 @@ using Vector3 = System.Numerics.Vector3;
 namespace FestivalSIM.Interaction.EditorTools
 {
     /// <summary>
-    /// 把录制数据逐帧喂给游戏里同一套挥手判断（WaveSample、WaveHandShape、WaveHandShapeGate、WaveRecognizer），出报告
+    /// 把录制数据逐帧喂给游戏里同一套挥手判断（WaveSample、WaveHandShape、WaveRecognizer），出报告
     /// -executeMethod FestivalSIM.Interaction.EditorTools.WaveReplayCommand.Run -recordingsDir 目录 -out 报告.csv
     ///   [-repetitions 每一下的起止.csv] [-labelMap 标签对照.csv] [-pause 拼来回时的停顿秒数]
     ///   [-strokeDistance 米] [-maxStrokeSeconds 秒] [-maxPauseSeconds 秒] [-strokesPerWave 下]
-    ///   [-shapeTolerance 倍数,倍数…] [-shapeGrace 秒,秒…]（给多个值时每种组合各出一行汇总）
+    ///   [-shapeTolerance 倍数,倍数…] [-shapeRatio 比例,比例…]（给多个值时每种组合各出一行汇总）
     /// 报告：每段原样回放触发几次；每一下单扫够不够格、拼成来回认不认得出；别的手势的手型配上挥手的动作触发几次；留一下
     /// 还从挥手段重算手型的标准，和代码里的 WaveHandShape.RecordedMean、RecordedDeviation 比对
     /// 阈值取挥手设置资产（没有时取代码默认值），命令行给的覆盖它
@@ -57,19 +57,21 @@ namespace FestivalSIM.Interaction.EditorTools
             public float CooldownSeconds;
             public float MaxDropBelowHead;
 
-            public WaveRecognizer Create(int strokes)
+            public WaveRecognizer Create(int strokes, float handShapeRatio)
             {
-                return new WaveRecognizer(StrokeDistance, MaxStrokeSeconds, MaxPauseSeconds, ReversalDistance, strokes, CooldownSeconds);
+                WaveRecognizer recognizer = new WaveRecognizer();
+                recognizer.Configure(StrokeDistance, MaxStrokeSeconds, MaxPauseSeconds, ReversalDistance, strokes, CooldownSeconds, handShapeRatio);
+                return recognizer;
             }
         }
 
-        // 手型的标准和松紧：标准默认是代码里录好的那份，留一下时换成另外 7 下算的
+        // 手型的标准和松紧：标准默认是代码里录好的那份，留一下时换成另外 7 下算的；Ratio 是每一下里手型对的帧至少占多少
         sealed class ShapeRule
         {
             public float[] Mean;
             public float[] Deviation;
             public float Tolerance;
-            public float Grace;
+            public float Ratio;
         }
 
         sealed class Take
@@ -125,7 +127,7 @@ namespace FestivalSIM.Interaction.EditorTools
                 MaxDropBelowHead = asset != null ? asset.MaxDropBelowHead : WaveSample.DefaultMaxDropBelowHead,
             };
             List<float> tolerances = FloatListArgument("-shapeTolerance", asset != null ? asset.HandShapeTolerance : WaveHandShape.DefaultTolerance);
-            List<float> graces = FloatListArgument("-shapeGrace", asset != null ? asset.HandShapeGraceSeconds : WaveHandShapeGate.DefaultGraceSeconds);
+            List<float> ratios = FloatListArgument("-shapeRatio", asset != null ? asset.MinHandShapeRatio : WaveHandShape.DefaultMinRatio);
             Debug.Log("[WaveReplay] 阈值来源：" + (asset != null ? WaveSettingsAsset.Path : "代码默认值") + "（命令行给的覆盖它）");
             float pause = FloatArgument("-pause", 0.2f);
             Dictionary<string, List<(float start, float end)>> repetitions = ReadRepetitions(Argument("-repetitions"));
@@ -173,15 +175,15 @@ namespace FestivalSIM.Interaction.EditorTools
                     .Where(sample => sample.Tracked && sample.Shape != null).Select(sample => sample.Shape).ToList());
 
             StringBuilder report = new StringBuilder();
-            report.AppendLine("kind,tolerance,grace,take,action,hand,rep,value1,value2,value3,detail");
+            report.AppendLine("kind,tolerance,ratio,take,action,hand,rep,value1,value2,value3,detail");
             StringBuilder grid = new StringBuilder();
-            grid.AppendLine("tolerance,grace,stroke_ok,pair_ok,long_pause_rejected,loo_pair_ok,raw_triggers_non_wave," + string.Join(",", swapPools.Keys.Select(key => "swap_" + key)));
+            grid.AppendLine("tolerance,ratio,stroke_ok,pair_ok,long_pause_rejected,loo_pair_ok,raw_triggers_non_wave," + string.Join(",", swapPools.Keys.Select(key => "swap_" + key)));
             foreach (float tolerance in tolerances)
             {
-                foreach (float grace in graces)
+                foreach (float ratio in ratios)
                 {
-                    ShapeRule shape = new ShapeRule { Mean = WaveHandShape.RecordedMean, Deviation = WaveHandShape.RecordedDeviation, Tolerance = tolerance, Grace = grace };
-                    string combo = Format(tolerance) + "," + Format(grace);
+                    ShapeRule shape = new ShapeRule { Mean = WaveHandShape.RecordedMean, Deviation = WaveHandShape.RecordedDeviation, Tolerance = tolerance, Ratio = ratio };
+                    string combo = Format(tolerance) + "," + Format(ratio);
                     int rawNonWave = 0;
                     foreach (Take take in takes)
                     {
@@ -193,7 +195,7 @@ namespace FestivalSIM.Interaction.EditorTools
                                 continue;
                             }
 
-                            List<float> triggers = Feed(s_settings.Create(s_settings.StrokesPerWave), sequence, shape);
+                            List<float> triggers = Feed(s_settings.Create(s_settings.StrokesPerWave, ratio), sequence, shape);
                             rawNonWave += take.Action != "wave" ? triggers.Count : 0;
                             report.AppendLine(string.Join(",", "take", combo, take.Name, take.Action, hand, "", Format(triggers.Count), "", "", string.Join(" ", triggers.Select(value => Format(value)))));
                         }
@@ -206,12 +208,12 @@ namespace FestivalSIM.Interaction.EditorTools
                     for (int i = 0; i < sweeps.Count; i++)
                     {
                         Sweep sweep = sweeps[i];
-                        bool stroke = Feed(s_settings.Create(1), sweep.Frames, shape).Count == 1;
-                        int pairs = Feed(s_settings.Create(s_settings.StrokesPerWave), ThereAndBack(sweep.Frames, pause), shape).Count;
-                        int longPause = Feed(s_settings.Create(s_settings.StrokesPerWave), ThereAndBack(sweep.Frames, s_settings.MaxPauseSeconds + 0.3f), shape).Count;
+                        bool stroke = Feed(s_settings.Create(1, ratio), sweep.Frames, shape).Count == 1;
+                        int pairs = Feed(s_settings.Create(s_settings.StrokesPerWave, ratio), ThereAndBack(sweep.Frames, pause), shape).Count;
+                        int longPause = Feed(s_settings.Create(s_settings.StrokesPerWave, ratio), ThereAndBack(sweep.Frames, s_settings.MaxPauseSeconds + 0.3f), shape).Count;
                         (float[] mean, float[] deviation) others = Template(repShapes.Where((_, index) => index != sweep.RepIndex).ToList());
-                        ShapeRule loo = new ShapeRule { Mean = others.mean, Deviation = others.deviation, Tolerance = tolerance, Grace = grace };
-                        int looPairs = Feed(s_settings.Create(s_settings.StrokesPerWave), ThereAndBack(sweep.Frames, pause), loo).Count;
+                        ShapeRule loo = new ShapeRule { Mean = others.mean, Deviation = others.deviation, Tolerance = tolerance, Ratio = ratio };
+                        int looPairs = Feed(s_settings.Create(s_settings.StrokesPerWave, ratio), ThereAndBack(sweep.Frames, pause), loo).Count;
                         strokeOk += stroke ? 1 : 0;
                         pairOk += pairs == 1 ? 1 : 0;
                         longPauseRejected += longPause == 0 ? 1 : 0;
@@ -232,7 +234,7 @@ namespace FestivalSIM.Interaction.EditorTools
                             for (int offset = 0; offset < SwapOffsets && pool.Value.Count > 0; offset++)
                             {
                                 trials++;
-                                triggers += Feed(s_settings.Create(s_settings.StrokesPerWave), SwapShapes(pair, pool.Value, offset * pool.Value.Count / SwapOffsets), shape).Count;
+                                triggers += Feed(s_settings.Create(s_settings.StrokesPerWave, ratio), SwapShapes(pair, pool.Value, offset * pool.Value.Count / SwapOffsets), shape).Count;
                             }
                         }
 
@@ -241,7 +243,7 @@ namespace FestivalSIM.Interaction.EditorTools
                     }
 
                     grid.AppendLine(string.Join(",", combo, Format(strokeOk), Format(pairOk), Format(longPauseRejected), Format(looPairOk), Format(rawNonWave), string.Join(",", swapCells)));
-                    Debug.Log("[WaveReplay] tolerance=" + Format(tolerance) + " grace=" + Format(grace) + "：" + sweeps.Count + " 下里单扫够格 " + strokeOk + "、来回认出 " + pairOk
+                    Debug.Log("[WaveReplay] tolerance=" + Format(tolerance) + " ratio=" + Format(ratio) + "：" + sweeps.Count + " 下里单扫够格 " + strokeOk + "、来回认出 " + pairOk
                         + "、停太久不算 " + longPauseRejected + "、留一下认出 " + looPairOk + "；别的动作原样回放触发 " + rawNonWave
                         + "；换手型（触发/次数）" + string.Join(" ", swapPools.Keys.Zip(swapCells, (key, cell) => key + "=" + cell)));
                 }
@@ -254,26 +256,15 @@ namespace FestivalSIM.Interaction.EditorTools
             Debug.Log("WAVE_REPLAY_DONE " + outPath);
         }
 
-        // 和 WaveHandSampler.Sample 同样的先后：没追踪到时宽限清零；手型对不对先过宽限；位置能判、手型（宽限后）对才能判
+        // 和 WaveHandSampler.Sample 一样：在追踪、位置能判才数下数；手型对不对交给判断按每一下的比例算
         static List<float> Feed(WaveRecognizer recognizer, List<Sample> sequence, ShapeRule shape)
         {
-            WaveHandShapeGate gate = new WaveHandShapeGate();
             List<float> triggers = new List<float>();
             foreach (Sample sample in sequence)
             {
-                bool eligible = false;
-                if (!sample.Tracked)
-                {
-                    gate.Reset();
-                }
-                else
-                {
-                    bool matched = sample.Shape != null && WaveHandShape.Matches(sample.Shape, shape.Mean, shape.Deviation, shape.Tolerance);
-                    bool held = gate.Update(sample.Time, matched, shape.Grace);
-                    eligible = held && sample.Placed;
-                }
-
-                if (recognizer.Update(sample.Time, eligible, sample.Lateral))
+                bool eligible = sample.Tracked && sample.Placed;
+                bool matched = sample.Shape != null && WaveHandShape.Matches(sample.Shape, shape.Mean, shape.Deviation, shape.Tolerance);
+                if (recognizer.Update(sample.Time, eligible, sample.Lateral, matched))
                 {
                     triggers.Add(sample.Time);
                 }

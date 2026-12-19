@@ -121,28 +121,26 @@ namespace FestivalSIM.Halloween
         {
             HandTracking hands = FestivalRuntime.Hands;
             bool eligible = false;
+            bool handShape = false;
             float lateral = 0;
             if (_engaged && hands != null && hands.isActiveAndEnabled)
             {
-                eligible = _waveSampler.Sample(hands, head, WaveSettingsInUse, hand, now, out lateral, out Vector3 palm);
+                eligible = _waveSampler.Sample(hands, head, WaveSettingsInUse, hand, out lateral, out handShape, out Vector3 palm);
                 Vector3 offset = palm - head.position;
                 eligible = eligible
                     && Vector3.Dot(offset, head.forward) > 0.05f
                     && offset.sqrMagnitude < 1.2f * 1.2f
                     && Vector3.Distance(palm, _ghostCenter.position) < 1.25f;
             }
-            else
-            {
-                _waveSampler.Reset();
-            }
 #if UNITY_EDITOR
             if (_simulation && hand == Handedness.Right && Keyboard.current.gKey.isPressed)
             {
                 eligible = _engaged;
+                handShape = true;
                 lateral = Mathf.Sin(now * Mathf.PI * 4) * 0.16f;
             }
 #endif
-            return _gestures.Wave(now, hand == Handedness.Left, eligible, lateral);
+            return _gestures.Wave(now, hand == Handedness.Left, eligible, lateral, handShape);
         }
 
         WaveSettings WaveSettingsInUse
