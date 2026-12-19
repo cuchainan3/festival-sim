@@ -36,6 +36,7 @@
 - **没接头显时**自动换成 XRI 的模拟器，并直接进入"模拟手"的模式。怎样移动头和手，看 Game 窗口里模拟器自己的面板。
   - **换手型**（默认换右手，按住 Shift 换左手）：M 捏合（Pinch）、K 抓握（Grab）、N 戳（Poke）、L 竖拇指（Thumb）、P 握拳（Fist）、O 张开（Open）；再按一次同一个键换回来。
   - 框架另外用了两个模拟器没占的键：**PageDown** 切到下一个节日；**按住 PageUp** 假装在吹气（麦克风电平变成 0.3）。
+  - 模拟手挥不出切换：模拟器的手手指朝前、掌心朝下，对不上录制的挥手手型。在 Editor 里切节日用 PageDown。
   - 按键前先点一下 Game 窗口，让它拿到键盘。
 
 - Game 窗口左上角的调试显示写着当前节日、最近一次没切成功的原因、手在不在、两只手捏没捏住、麦克风电平。
@@ -127,7 +128,7 @@ namespace FestivalSIM.Halloween
 |---|---|---|
 | `HandColliders` | 两只手各六个触发碰撞体（五个指尖、手掌），跟着手走 | 节日里放一个（主场景没放）。你的物体要有碰撞体，在 `OnTriggerEnter(Collider other)` 里用 `other.TryGetComponent(out HandContact contact)` 认出是手，`contact.Hand`、`contact.Part` 是哪只手的哪个部位 |
 | `PinchDetector` | 一只手的捏合（拇指尖碰食指尖） | 设 `Hand`；`IsPinching`、`PinchPosition`，事件 `PinchStarted`、`PinchEnded` |
-| `WaveDetector` | 挥手：手张开、举到胸口以上，往一边扫一下（15 厘米以上）再往回扫一下，先往哪边都行 | 事件 `Waved(哪只手, 手掌位置)` |
+| `WaveDetector` | 挥手：手举到胸口以上，往一边扫一下（15 厘米以上）再往回扫一下，先往哪边都行；手型要像 12-08 录的挥手（手指朝上、伸开，掌心朝前），每一下里至少一半的帧对得上 | 事件 `Waved(哪只手, 手掌位置)` |
 | `BlowDetector` | 吹气：麦克风电平够大、持续够久 | 可以设一个 `Target`，只有对着它吹（在头正前方 1 米内）才算；`IsBlowing`，事件 `BlowStarted`、`BlowEnded` |
 | `ProximityHighlight` | 手靠近时物体变色 | 挂到物体上；它改的是材质的 `_BaseColor`，物体自己也用 `MaterialPropertyBlock` 改颜色时会互相覆盖 |
 | `InteractionHint` | 世界空间的提示文字，始终转向人 | 挂在世界空间画布上，接一个 `Text`；`Show("文字")`、`Hide()` |
@@ -210,7 +211,7 @@ namespace FestivalSIM.Halloween
 | 资产 | 管什么 |
 |---|---|
 | `ScriptableObjects/SpreadSettings.asset` | 扩散铺满房间用多久、节奏曲线、房间范围、最长等教室上传、默认光点和数量（0 就关掉光点）、光点提前亮的距离、起头和扩散的声音、边缘高光的颜色、亮度（0 就关掉高光）、带宽、缩小比例 |
-| `ScriptableObjects/WaveSettings.asset` | 挥手每下多远、多快、往回扫的时限、几下算一次、冷却、手要举多高、手指张多开 |
+| `ScriptableObjects/WaveSettings.asset` | 挥手每下多远、多快、往回扫的时限、几下算一次、冷却、手要举多高；手型离录制的挥手最多多远（越小越严）、每一下里手型对的帧至少占多少 |
 
 - **改了就生效**：Play 中改，扩散的参数下一次切换就用，挥手的下一帧就用。不用管超时，切换流程会按当前的时长自己算。
 - **Play 中改的值退出后也保留**：试出满意的就是定下了；手滑改错了，用 Git 看改了什么、退回去。
