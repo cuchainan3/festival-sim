@@ -5,7 +5,7 @@ namespace FestivalSIM.Interaction.Toolkit
 {
     /// <summary>
     /// 挥手判断的参数：选中这份资产就能在 Inspector 里调，Play 中改了下一帧就生效，退出 Play 后也保留
-    /// 默认值按 2026-12-08 的录制数据定（见挥手校准小规划）；工具只在资产不在时建一次，之后不覆盖
+    /// 默认值按 2026-12-08 的录制数据定（扫多远多快见挥手校准小规划，手型见挥手手型小规划）；工具只在资产不在时建一次，之后不覆盖
     /// </summary>
     public sealed class WaveSettings : ScriptableObject
     {
@@ -30,8 +30,11 @@ namespace FestivalSIM.Interaction.Toolkit
         [SerializeField, Min(0f), Tooltip("手掌低于头多少米就不算")]
         float _maxDropBelowHead = WaveSample.DefaultMaxDropBelowHead;
 
-        [SerializeField, Min(0.01f), Tooltip("食指尖、中指尖离手掌都超过多少米算手张开")]
-        float _openHandDistance = WaveSample.DefaultOpenHandDistance;
+        [SerializeField, Min(0.1f), Tooltip("手型每一项最多偏离录制挥手的平均值几倍标准差；越小越严")]
+        float _handShapeTolerance = WaveHandShape.DefaultTolerance;
+
+        [SerializeField, Min(0f), Tooltip("手型对上后多少秒内中间几帧对不上也照算（挥得快时追踪会抖）")]
+        float _handShapeGraceSeconds = WaveHandShapeGate.DefaultGraceSeconds;
 
         public float StrokeDistance => _strokeDistance;
         public float MaxStrokeSeconds => _maxStrokeSeconds;
@@ -40,7 +43,8 @@ namespace FestivalSIM.Interaction.Toolkit
         public int StrokesPerWave => _strokesPerWave;
         public float CooldownSeconds => _cooldownSeconds;
         public float MaxDropBelowHead => _maxDropBelowHead;
-        public float OpenHandDistance => _openHandDistance;
+        public float HandShapeTolerance => _handShapeTolerance;
+        public float HandShapeGraceSeconds => _handShapeGraceSeconds;
 
         /// <summary>
         /// 把阈值交给一个判断对象（不清掉它正在数的下数）

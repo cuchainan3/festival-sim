@@ -6,7 +6,7 @@ using Vector3 = System.Numerics.Vector3;
 namespace FestivalSIM.Tests.EditMode
 {
     /// <summary>
-    /// 挥手判断的输入：横向位置投到头朝向的水平右方向上；头低头、转头时跟着转；手太低、握拳不算
+    /// 挥手判断的输入：横向位置投到头朝向的水平右方向上；头低头、转头时跟着转；手太低不算（手型见 WaveHandShapeTests）
     /// </summary>
     public class WaveSampleTests
     {
@@ -46,14 +46,12 @@ namespace FestivalSIM.Tests.EditMode
         }
 
         [Test]
-        public void Raised_AndOpen()
+        public void Raised()
         {
             Vector3 palm = new Vector3(0.2f, 1.4f, 0.4f);
 
             Assert.That(WaveSample.IsRaised(Head, palm, 0.5f), Is.True);
             Assert.That(WaveSample.IsRaised(Head, new Vector3(0.2f, 0.9f, 0.4f), 0.5f), Is.False, "手垂在腰边");
-            Assert.That(WaveSample.IsOpen(palm, palm + new Vector3(0f, 0.15f, 0f), palm + new Vector3(0f, 0.16f, 0f), 0.1f), Is.True);
-            Assert.That(WaveSample.IsOpen(palm, palm + new Vector3(0f, 0.05f, 0f), palm + new Vector3(0f, 0.16f, 0f), 0.1f), Is.False, "食指蜷着");
         }
     }
 }

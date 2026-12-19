@@ -8,9 +8,9 @@ using UnityEngine.XR.Hands;
 namespace FestivalSIM.Interaction.Toolkit
 {
     /// <summary>
-    /// 两只手的挥手：手张开、举到不低于头以下一定距离时，把手掌相对头的水平横向位置交给 WaveRecognizer，
-    /// 一次扫接一次反扫发一次事件；横向位置和条件由 WaveSample 算，回放录制数据时用的是同一份
-    /// 要求手张开，是为了不把"握拳左右移"当成挥手；主场景里有一个，接到节日切换上
+    /// 两只手的挥手：手型对上录制的挥手、举到不低于头以下一定距离时，把手掌相对头的水平横向位置交给 WaveRecognizer，
+    /// 一次扫接一次反扫发一次事件；每帧的取样由 WaveHandSampler 做，回放录制数据时用的是同一套规则
+    /// 要求手型对，是为了不把随手晃、握拳左右移、捏着东西动当成挥手；主场景里有一个，接到节日切换上
     /// 阈值在 WaveSettings 资产里，每帧现读，Play 中改了下一帧就生效
     /// </summary>
     public sealed class WaveDetector : MonoBehaviour
@@ -30,6 +30,7 @@ namespace FestivalSIM.Interaction.Toolkit
 
         WaveRecognizer _left;
         WaveRecognizer _right;
+        readonly WaveHandSampler _sampler = new WaveHandSampler();
         bool _warnedMissingSettings;
 
         /// <summary>
@@ -79,6 +80,7 @@ namespace FestivalSIM.Interaction.Toolkit
                 Transform head = hands != null ? hands.Head : null;
                 if (head == null)
                 {
+                    _sampler.Reset();
                     return;
                 }
 
@@ -93,21 +95,7 @@ namespace FestivalSIM.Interaction.Toolkit
 
         void Sample(HandTracking hands, Transform head, WaveSettings settings, Handedness hand, WaveRecognizer recognizer, float time)
         {
-            bool eligible = false;
-            float lateral = 0f;
-            Vector3 palm = Vector3.zero;
-            if (hands.TryGetJointPose(hand, XRHandJointID.Palm, out Pose palmPose))
-            {
-                palm = palmPose.position;
-                System.Numerics.Vector3 headPosition = ToNumerics(head.position);
-                System.Numerics.Vector3 palmPosition = ToNumerics(palm);
-                if (WaveSample.TryLateral(headPosition, ToNumerics(head.rotation), palmPosition, out lateral))
-                {
-                    eligible = WaveSample.IsRaised(headPosition, palmPosition, settings.MaxDropBelowHead)
-                        && IsOpen(hands, hand, palmPosition, settings.OpenHandDistance);
-                }
-            }
-
+            bool eligible = _sampler.Sample(hands, head, settings, hand, time, out float lateral, out Vector3 palm);
             if (!recognizer.Update(time, eligible, lateral))
             {
                 return;
@@ -115,23 +103,6 @@ namespace FestivalSIM.Interaction.Toolkit
 
             Waved?.Invoke(hand, palm);
             _onWaved.Invoke();
-        }
-
-        static bool IsOpen(HandTracking hands, Handedness hand, System.Numerics.Vector3 palm, float openHandDistance)
-        {
-            return hands.TryGetJointPose(hand, XRHandJointID.IndexTip, out Pose index)
-                && hands.TryGetJointPose(hand, XRHandJointID.MiddleTip, out Pose middle)
-                && WaveSample.IsOpen(palm, ToNumerics(index.position), ToNumerics(middle.position), openHandDistance);
-        }
-
-        static System.Numerics.Vector3 ToNumerics(Vector3 value)
-        {
-            return new System.Numerics.Vector3(value.x, value.y, value.z);
-        }
-
-        static System.Numerics.Quaternion ToNumerics(Quaternion value)
-        {
-            return new System.Numerics.Quaternion(value.x, value.y, value.z, value.w);
         }
     }
 }

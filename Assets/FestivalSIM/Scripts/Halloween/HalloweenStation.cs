@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using FestivalSIM.Flow;
 using FestivalSIM.Interaction;
-using FestivalSIM.Interaction.Core;
 using FestivalSIM.Interaction.Toolkit;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -48,6 +47,7 @@ namespace FestivalSIM.Halloween
         readonly List<Ghost> _ghosts = new List<Ghost>();
         readonly List<XRDisplaySubsystem> _displays = new List<XRDisplaySubsystem>();
         HalloweenGestureState _gestures;
+        readonly WaveHandSampler _waveSampler = new WaveHandSampler();
         Transform _pool;
         Vector3 _steadyPosition;
         Quaternion _steadyRotation;
@@ -116,28 +116,24 @@ namespace FestivalSIM.Halloween
             }
         }
 
-        // 横向位置、举高、手张开用框架的 WaveSample（和切换节日的挥手同一套）；朝前、离幽灵群近是万圣台自己的条件
+        // 横向位置、举高、手型用框架的 WaveHandSampler（和切换节日的挥手同一套）；朝前、离幽灵群近是万圣台自己的条件
         bool SampleHand(Transform head, Handedness hand, float now)
         {
             HandTracking hands = FestivalRuntime.Hands;
-            WaveSettings settings = WaveSettingsInUse;
             bool eligible = false;
             float lateral = 0;
-            if (_engaged && hands != null && hands.isActiveAndEnabled
-                && hands.TryGetJointPose(hand, XRHandJointID.Palm, out Pose palm)
-                && hands.TryGetJointPose(hand, XRHandJointID.IndexTip, out Pose index)
-                && hands.TryGetJointPose(hand, XRHandJointID.MiddleTip, out Pose middle))
+            if (_engaged && hands != null && hands.isActiveAndEnabled)
             {
-                Vector3 offset = palm.position - head.position;
-                System.Numerics.Vector3 headPosition = ToNumerics(head.position);
-                System.Numerics.Vector3 palmPosition = ToNumerics(palm.position);
-                bool hasLateral = WaveSample.TryLateral(headPosition, ToNumerics(head.rotation), palmPosition, out lateral);
-                eligible = hasLateral
-                    && WaveSample.IsRaised(headPosition, palmPosition, settings.MaxDropBelowHead)
-                    && WaveSample.IsOpen(palmPosition, ToNumerics(index.position), ToNumerics(middle.position), settings.OpenHandDistance)
+                eligible = _waveSampler.Sample(hands, head, WaveSettingsInUse, hand, now, out lateral, out Vector3 palm);
+                Vector3 offset = palm - head.position;
+                eligible = eligible
                     && Vector3.Dot(offset, head.forward) > 0.05f
                     && offset.sqrMagnitude < 1.2f * 1.2f
-                    && Vector3.Distance(palm.position, _ghostCenter.position) < 1.25f;
+                    && Vector3.Distance(palm, _ghostCenter.position) < 1.25f;
+            }
+            else
+            {
+                _waveSampler.Reset();
             }
 #if UNITY_EDITOR
             if (_simulation && hand == Handedness.Right && Keyboard.current.gKey.isPressed)
@@ -166,16 +162,6 @@ namespace FestivalSIM.Halloween
 
                 return s_defaultWave;
             }
-        }
-
-        static System.Numerics.Vector3 ToNumerics(Vector3 value)
-        {
-            return new System.Numerics.Vector3(value.x, value.y, value.z);
-        }
-
-        static System.Numerics.Quaternion ToNumerics(Quaternion value)
-        {
-            return new System.Numerics.Quaternion(value.x, value.y, value.z, value.w);
         }
 
         static bool InView(Transform head, Transform target, float distance, float angle)
