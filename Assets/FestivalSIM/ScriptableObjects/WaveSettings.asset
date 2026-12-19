@@ -19,4 +19,5 @@ MonoBehaviour:
   _strokesPerWave: 2
   _cooldownSeconds: 1.5
   _maxDropBelowHead: 0.5
-  _openHandDistance: 0.1
+  _handShapeDistance: 1
+  _minHandShapeRatio: 0.5
