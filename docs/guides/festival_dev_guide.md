@@ -223,7 +223,7 @@ namespace FestivalSIM.Halloween
 
 - **3DGS 教室** `B311_splat.zip`（约 0.8 GB）：先关掉 Unity 再解压。解压后是 `Assets/FestivalSIM/GaussianSplats/B311/B311.ply` 和几个 `.meta`。打开 Unity 等它导入，第一次要等一会儿；打开 `Scenes/Festivals/Daily.unity` 能看到教室就对了。
 
-- **节日版的教室**：圣诞版 `B311Christmas_splat.zip`（约 150 MB）、万圣版 `B311Halloween_splat.zip`（约 120 MB），春节版出来后再发。放法同上，解压后是 `Assets/FestivalSIM/GaussianSplats/B311Christmas/` 这样的文件夹；打开 `Scenes/Festivals/Christmas.unity` 就能看到圣诞版的教室，对着它摆你的东西。节日版和日常版在同一套坐标里。每个节日有前后两张参考图，两份结果按方向拼成一份：朝蓝窗帘那头的一段来自第二张，其余来自第一张。以前发过的圣诞版是只用第一张的，换成这一版。
+- **节日版的教室**：圣诞版 `B311Christmas_splat.zip`（约 150 MB）、万圣版 `B311Halloween_splat.zip`（约 120 MB）、春节版 `B311SpringFestival_splat.zip`（约 160 MB）。放法同上，解压后是 `Assets/FestivalSIM/GaussianSplats/B311Christmas/` 这样的文件夹；打开 `Scenes/Festivals/Christmas.unity` 就能看到圣诞版的教室，对着它摆你的东西。节日版和日常版在同一套坐标里。每个节日有前后两张参考图，两份结果按方向拼成一份：朝蓝窗帘那头的一段来自第二张，其余来自第一张。以前发过的圣诞版是只用第一张的，换成这一版。
 
 - **不要自己把 .ply 拖进 Unity 重新导入，也不要删 .meta**：场景按 .meta 里的编号（guid）找教室，重新导入编号会变，场景里的教室就丢了。出了新版本（例如风格化后的）会再发，整个文件夹替换。
 
